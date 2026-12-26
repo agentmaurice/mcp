@@ -30,49 +30,21 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o browser ./cm
 
 # Final stage
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
-ARG LIGHTPANDA_URL=https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-x86_64-linux
-ARG LIGHTPANDA_SHA256=8734662871929c56651670a4ce382d5a08e8aa701db5cff333fff8296a1ec120
+ARG BROWSER_ENGINE=lightpanda
+ENV BROWSER_ENGINE=${BROWSER_ENGINE}
+COPY browser/docker/install-engine.sh /tmp/install-engine.sh
+RUN bash /tmp/install-engine.sh "$BROWSER_ENGINE" && rm /tmp/install-engine.sh
 
-# Install runtime dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    wget \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Download and install Lightpanda
-RUN mkdir -p /opt/lightpanda && \
-    wget -q -O /opt/lightpanda/lightpanda "${LIGHTPANDA_URL}" && \
-    echo "${LIGHTPANDA_SHA256}  /opt/lightpanda/lightpanda" | sha256sum -c - && \
-    chmod +x /opt/lightpanda/lightpanda
-
-# Create app user
-RUN groupadd -g 1000 app && \
-    useradd -u 1000 -g app -m app
-
-# Set working directory
+RUN groupadd -g 1000 app && useradd -u 1000 -g app -m app
 WORKDIR /app
-
-# Copy binary from builder
-COPY --chown=app:app --chmod=755 --from=builder /src/mcp/browser/browser .
-
-# Copy configuration
-COPY --chown=app:app browser/configs/config.json ./configs/config.json
-
-# Copy start script
-COPY --chown=app:app --chmod=755 browser/docker/start.sh ./start.sh
-
-# Switch to app user
+COPY --chmod=755 --from=builder /src/mcp/browser/browser /usr/local/bin/browser-mcp
+COPY browser/configs/config.json ./configs/config.json
+COPY --chmod=755 browser/docker/start.sh /app/start.sh
 USER app
 
-# Expose ports
-# 3000 - MCP Server (SSE)
-# 9222 - CDP (Chrome DevTools Protocol)
-EXPOSE 3000 9222
+# CDP is local only. The MCP HTTP address can be overridden at runtime.
+EXPOSE 8085
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD address="${BROWSER_SERVER_ADDRESS:-:8085}" && curl -fsS "http://127.0.0.1:${address##*:}/health" || exit 1
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:3000/health || exit 1
-
-# Run
-CMD ["./start.sh"]
+ENTRYPOINT ["/app/start.sh"]

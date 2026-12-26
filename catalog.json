@@ -1,6 +1,6 @@
 {
   "schema_version": "agentmaurice.mcp-catalog/v1",
-  "generated_at": "2026-12-26T07:05:55Z",
+  "generated_at": "2026-12-26T07:40:58Z",
   "repository": "https://github.com/agentmaurice/mcp",
   "registry": "ghcr.io/agentmaurice/mcp",
   "servers": [
@@ -202,38 +202,47 @@
     {
       "slug": "browser",
       "kind": "server",
-      "version": "v1.0.31",
-      "commit": "fb3088a8238b07a10a94f58bb802268b8695491c",
+      "version": "v1.0.32",
+      "commit": "255991b892da3bea710b928d51d2e6b120321acf",
       "description": "A Model Context Protocol (MCP) server for browser automation, built in Go. This server enables AI agents to control a web browser through a standardized protocol.",
       "sidecar_compatible": true,
       "one_compatible": true,
-      "one_notes": "Needs a dedicated Chromium/Chrome CDP endpoint, or a container that provides it. Tool inventory is absent from this metadata; discover runtime tools after installation.",
-      "requires": [
-        "chromium-cdp"
-      ],
-      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.31@sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e",
+      "one_notes": "Lightpanda (default) and Chromium images have no external CDP dependency. Tool inventory is absent from this metadata; discover runtime tools after installation.",
+      "requires": [],
+      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f",
       "images": [
         {
           "name": "browser",
-          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.31@sha256:4c7d8cfd8f3ed6cdb48b2cf5eecd20f6e097bc87712245d429f8a09c914d902f",
+          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.32@sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb",
           "role": "standalone",
-          "digest": "sha256:4c7d8cfd8f3ed6cdb48b2cf5eecd20f6e097bc87712245d429f8a09c914d902f"
+          "digest": "sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb"
         },
         {
           "name": "browser-sidecar",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.31@sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f",
           "role": "sidecar",
-          "digest": "sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e"
+          "digest": "sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f"
         },
         {
           "name": "browser-pool-manager",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.31@sha256:1f2f731df80fb67e12bbbd8eeac258b73f03f51dab7c9a629591096fc8ad6899",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.32@sha256:e09bd6091cb7621b6d1c06f18870de4bb69b7196f14536ceb801bf3249fd44c0",
           "role": "standalone",
-          "digest": "sha256:1f2f731df80fb67e12bbbd8eeac258b73f03f51dab7c9a629591096fc8ad6899"
+          "digest": "sha256:e09bd6091cb7621b6d1c06f18870de4bb69b7196f14536ceb801bf3249fd44c0"
         }
       ],
       "tools": [],
-      "tags": []
+      "tags": [],
+      "engine_variants": {
+        "lightpanda": {
+          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.32-lightpanda@sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb",
+          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32-lightpanda@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f"
+        },
+        "chromium": {
+          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.32-chromium@sha256:46b415b08ddc16099ea209f56cc185fc920d94ac77e9e0710af98db6da6ea9e3",
+          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32-chromium@sha256:cf071b85f7bcaacb5ee73beb88ca85d87e8448fe45f07cb2c33a93b21da2d2fd"
+        }
+      },
+      "default_engine": "lightpanda"
     },
     {
       "slug": "cms",

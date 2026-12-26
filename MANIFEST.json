@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-26T07:03:52Z",
+  "generated_at": "2026-12-26T07:40:51Z",
   "github": "agentmaurice/mcp",
   "mcp": {
     "api": {"version": "v0.1.5", "ref": "refs/tags/v0.1.5", "commit": "8c03e045cbecd75e6cdbc14b5eefa82d62dab0cb"},
     "artifact": {"version": "v0.2.9", "ref": "refs/tags/v0.2.9", "commit": "9b56032190c0def9edf95a2b0064edbc99ec9c9e"},
     "brain": {"version": "v1.3.1", "ref": "refs/tags/v1.3.1", "commit": "11586e0c3297b3e5f07a187a1baca4af9e22e211"},
-    "browser": {"version": "v1.0.31", "ref": "refs/tags/v1.0.31", "commit": "fb3088a8238b07a10a94f58bb802268b8695491c"},
+    "browser": {"version": "v1.0.32", "ref": "refs/tags/v1.0.32", "commit": "255991b892da3bea710b928d51d2e6b120321acf"},
     "cms": {"version": "v0.1.1", "ref": "refs/tags/v0.1.1", "commit": "d6b0fd1c688ef1a9d5e24027260e57c9da36030e"},
     "data": {"version": "v0.1.5", "ref": "refs/tags/v0.1.5", "commit": "7205a87c7252973628be77bdfd480c87560679c0"},
     "decision": {"version": "v0.2.0", "ref": "refs/tags/v0.2.0", "commit": "f0804e2b14cf7c82c6e06ced002dd8ea3be9e4c3"},

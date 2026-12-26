@@ -6,9 +6,9 @@ A Model Context Protocol (MCP) server for browser automation, built in Go. This 
 
 - **Full browser control** via Chrome DevTools Protocol (CDP)
 - **MCP 2026-07-28** over stateless Streamable HTTP, with legacy SSE and STDIO compatibility
-- **32 browser automation tools** for navigation, interaction, and content extraction
+- **Browser automation tools** for navigation, interaction, and content extraction
 - **Self-hosted** with Docker support
-- **Lightpanda integration** for lightweight headless browsing
+- **Bundled browser** with a choice of Lightpanda or headless Chromium
 
 ## Architecture
 
@@ -181,20 +181,46 @@ lightpanda serve --host 127.0.0.1 --port 9222
 go run ./cmd/browser
 ```
 
-### Docker Deployment
+### Docker deployment
 
-1. Build and run with Docker:
+Select the engine by image tag. Each Linux amd64 image includes its own browser.
+Use Lightpanda for lightweight automation and Chromium for pages that need the full
+browser runtime. An engine startup failure stops the server. It never switches engines.
+
+| Engine | Standalone HTTP | Managed sidecar |
+| --- | --- | --- |
+| Lightpanda (default) | `browser:v1.0.32-lightpanda` | `browser-sidecar:v1.0.32-lightpanda` |
+| Chromium | `browser:v1.0.32-chromium` | `browser-sidecar:v1.0.32-chromium` |
+
+Both repositories are under `ghcr.io/agentmaurice/mcp/`. The plain release tag
+and `latest` select Lightpanda. The moving tags `lightpanda` and `chromium` track
+their respective engines. Pin a version and digest for reproducible deployments.
+
+Run one of the two images, then connect to `http://127.0.0.1:8085/mcp`.
+The sidecar wraps the same browser in stdio mode and requires a configured broker.
+
 ```bash
-cd docker
-docker build -t browser-mcp -f Dockerfile ..
-docker run -p 3000:3000 -p 9222:9222 browser-mcp
+engine=lightpanda  # or chromium
+docker run --rm --platform linux/amd64 --cap-drop=ALL --security-opt=no-new-privileges \
+  -p 127.0.0.1:8085:8085 "ghcr.io/agentmaurice/mcp/browser:v1.0.32-$engine"
 ```
 
-2. Or use Docker Compose:
+The embedded CDP endpoint listens on container loopback. Keep the MCP port private.
+Chromium runs as a non-root user with a temporary profile per process and
+`--no-sandbox`. Isolate its container, keep credentials and host mounts out of it,
+and restrict network access for untrusted pages. An explicit remote
+`BROWSER_BROWSER_CDP_ENDPOINT` or external pool bypasses the bundled browser.
+
+To build from the repository root containing both `browser/` and `shared/`:
+
 ```bash
-cd docker
-docker-compose up
+docker build --platform linux/amd64 --build-arg BROWSER_ENGINE="$engine" -t browser-local -f browser/Dockerfile .
+docker build --platform linux/amd64 --build-arg BROWSER_ENGINE="$engine" -t browser-sidecar-local -f browser/Dockerfile.sidecar .
+bash browser/docker/test-engines.sh "$engine" browser-local browser-sidecar-local
 ```
+
+For Compose, run `BROWSER_ENGINE=chromium docker compose -f browser/docker/docker-compose.yml up --build`.
+The Compose example maps host port 3000 to container port 8085.
 
 ## Configuration
 
@@ -204,7 +230,7 @@ Configuration is loaded from `configs/config.json` and can be overridden with en
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `BROWSER_SERVER_ADDRESS` | Server bind address | `:3000` |
+| `BROWSER_SERVER_ADDRESS` | Server bind address | `:8085` |
 | `BROWSER_SERVER_SSE_PATH` | SSE endpoint path | `/mcp/sse` |
 | `BROWSER_SERVER_MESSAGE_PATH` | Message endpoint path | `/mcp/message` |
 | `BROWSER_BROWSER_CDP_ENDPOINT` | CDP WebSocket URL | `ws://127.0.0.1:9222` |
@@ -234,7 +260,7 @@ Configuration is loaded from `configs/config.json` and can be overridden with en
 ```json
 {
   "server": {
-    "address": ":3000",
+    "address": ":8085",
     "sse_path": "/mcp/sse",
     "message_path": "/mcp/message",
     "health_path": "/health"
@@ -308,7 +334,7 @@ Add to your `claude_desktop_config.json`:
 {
   "mcpServers": {
     "browser": {
-      "url": "http://localhost:3000/mcp"
+      "url": "http://localhost:8085/mcp"
     }
   }
 }
@@ -320,7 +346,7 @@ The Browser MCP server can be registered as a remote MCP server in AgentMaurice:
 
 ```go
 // In your agent configuration
-mcpClient := mcp.NewClient("http://localhost:3000")
+mcpClient := mcp.NewClient("http://localhost:8085")
 tools, _ := mcpClient.ListTools(ctx)
 ```
 
@@ -376,7 +402,7 @@ browser/
 ## Health Check
 
 ```bash
-curl http://localhost:3000/health
+curl http://localhost:8085/health
 # {"status":"healthy"}
 ```
 

@@ -20,19 +20,10 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o
 FROM ${SIDECAR_IMAGE} AS sidecar
 
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
-
-ARG LIGHTPANDA_URL=https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-x86_64-linux
-ARG LIGHTPANDA_SHA256=8734662871929c56651670a4ce382d5a08e8aa701db5cff333fff8296a1ec120
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN mkdir -p /opt/lightpanda && \
-    curl -fsSL -o /opt/lightpanda/lightpanda "${LIGHTPANDA_URL}" && \
-    echo "${LIGHTPANDA_SHA256}  /opt/lightpanda/lightpanda" | sha256sum -c - && \
-    chmod +x /opt/lightpanda/lightpanda
+ARG BROWSER_ENGINE=lightpanda
+ENV BROWSER_ENGINE=${BROWSER_ENGINE}
+COPY browser/docker/install-engine.sh /tmp/install-engine.sh
+RUN bash /tmp/install-engine.sh "$BROWSER_ENGINE" && rm /tmp/install-engine.sh
 
 RUN groupadd -g 1000 app && \
     useradd -u 1000 -g app -m app && \
@@ -42,6 +33,7 @@ RUN groupadd -g 1000 app && \
 COPY --from=browser-builder /out/browser-mcp /usr/local/bin/browser-mcp
 COPY --from=sidecar /usr/local/bin/mcp_sidecar /usr/local/bin/mcp-sidecar
 COPY browser/configs/config.json /app/configs/config.json
+COPY --chmod=755 browser/docker/start.sh /app/start.sh
 COPY --chmod=755 browser/docker/run-browser-stdio.sh /usr/local/bin/run-browser-stdio.sh
 
 USER app

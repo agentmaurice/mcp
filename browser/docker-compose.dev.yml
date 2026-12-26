@@ -1,10 +1,8 @@
-version: '3.8'
-
 services:
   lightpanda:
     image: lightpanda/browser:1.0.11@sha256:a289d34334a95307e8143d3925cd1d5fe80c55321d0daac00dafba535147bb8d
     ports:
-      - "9222:9222"
+      - "127.0.0.1:9222:9222"
     environment:
       - LIGHTPANDA_DISABLE_TELEMETRY=true
     restart: unless-stopped

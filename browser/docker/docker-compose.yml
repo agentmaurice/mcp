@@ -1,31 +1,17 @@
-version: '3.8'
-
 services:
   browser-mcp:
     build:
-      context: ..
-      dockerfile: docker/Dockerfile
+      context: ../..
+      dockerfile: browser/Dockerfile
+      args:
+        BROWSER_ENGINE: ${BROWSER_ENGINE:-lightpanda}
+    platform: linux/amd64
     ports:
-      - "3000:3000"  # MCP Server
-      - "9222:9222"  # CDP (debug)
+      - "127.0.0.1:3000:8085"
     environment:
-      - BROWSER_SERVER_ADDRESS=:3000
-      - BROWSER_BROWSER_CDP_ENDPOINT=ws://127.0.0.1:9222
-      - BROWSER_LOGGING_LEVEL=info
-      - BROWSER_LOGGING_FORMAT=json
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
+      BROWSER_LOGGING_LEVEL: info
+      BROWSER_LOGGING_FORMAT: json
+      LIGHTPANDA_DISABLE_TELEMETRY: "true"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
-
-  # Alternative: Use external Chrome/Chromium
-  # chrome:
-  #   image: browserless/chrome:latest
-  #   ports:
-  #     - "9222:3000"
-  #   environment:
-  #     - CONNECTION_TIMEOUT=600000
-  #     - MAX_CONCURRENT_SESSIONS=10
