@@ -65,9 +65,16 @@ type browserPoolClient struct {
 	roundRobinCursor   int
 	waiters            int
 	onSessionEvictedFn func(string)
-	janitorStop        chan struct{}
-	janitorDone        chan struct{}
-	mu                 sync.Mutex
+	// profiles holds one isolated browser client per held profile
+	// (AGENT-1971). profileRestoreFn reopens an evicted one from its sealed
+	// state; profileEvictFn saves and closes it when it goes idle.
+	profiles         map[string]*browser.Client
+	profileRestoreFn func(ctx context.Context, ref string) error
+	profileEvictFn   func(ref string)
+	profileLiveFn    func(ctx context.Context, ref string) error
+	janitorStop      chan struct{}
+	janitorDone      chan struct{}
+	mu               sync.Mutex
 }
 
 func newBrowserPoolClient(cfg *config.BrowserConfig, logger *zap.Logger) (*browserPoolClient, error) {
@@ -99,6 +106,7 @@ func newBrowserPoolClient(cfg *config.BrowserConfig, logger *zap.Logger) (*brows
 		instances:          instances,
 		instanceOrder:      instanceOrder,
 		sessions:           make(map[string]*sessionBinding),
+		profiles:           make(map[string]*browser.Client),
 	}
 
 	if mode == "external" && strings.TrimSpace(cfg.PoolManagerURL) != "" {
@@ -264,19 +272,23 @@ func (p *browserPoolClient) startJanitor() {
 		interval = 30 * time.Second
 	}
 
-	p.janitorStop = make(chan struct{})
-	p.janitorDone = make(chan struct{})
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	p.janitorStop = stop
+	p.janitorDone = done
 
+	// The goroutine keeps its own channel handles: stopJanitor clears the
+	// fields, and a nil channel would block it forever.
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		defer close(p.janitorDone)
+		defer close(done)
 
 		for {
 			select {
 			case <-ticker.C:
 				p.evictExpiredSessions(time.Now())
-			case <-p.janitorStop:
+			case <-stop:
 				return
 			}
 		}
@@ -338,10 +350,18 @@ func (p *browserPoolClient) invokeEvictHook(sessions []string) {
 	hook := p.onSessionEvictedFn
 	p.mu.Unlock()
 	if hook == nil {
-		return
+		hook = func(string) {}
 	}
 
 	for _, sessionKey := range sessions {
+		if shared.IsProfileSessionKey(sessionKey) {
+			p.mu.Lock()
+			evict := p.profileEvictFn
+			p.mu.Unlock()
+			if evict != nil {
+				evict(sessionKey)
+			}
+		}
 		hook(sessionKey)
 	}
 }
@@ -538,6 +558,10 @@ func normalizeSessionKey(sessionKey string) string {
 
 func (p *browserPoolClient) clientForContext(ctx context.Context) (*browser.Client, string, error) {
 	sessionKey := shared.SessionKeyFromContext(ctx)
+	if shared.IsProfileSessionKey(sessionKey) {
+		client, err := p.heldProfileClient(ctx, sessionKey)
+		return client, sessionKey, err
+	}
 	client, _, err := p.Acquire(ctx, sessionKey)
 	if err != nil {
 		return nil, sessionKey, err
@@ -706,6 +730,63 @@ func (p *browserPoolClient) Navigate(ctx context.Context, req shared.NavigateReq
 	})
 }
 
+func (p *browserPoolClient) NavigateInteractionOnce(ctx context.Context, req shared.NavigateRequest) (*shared.NavigateResult, error) {
+	return withClientResult(ctx, p, func(client *browser.Client) (*shared.NavigateResult, error) {
+		return client.NavigateInteractionOnce(ctx, req)
+	})
+}
+
+func (p *browserPoolClient) ObserveInteraction(ctx context.Context, req browser.InteractionObserveRequest) (*browser.InteractionObserveResponse, error) {
+	return withClientResult(ctx, p, func(client *browser.Client) (*browser.InteractionObserveResponse, error) {
+		return client.ObserveInteraction(ctx, req)
+	})
+}
+
+func (p *browserPoolClient) ExecuteInteractionOp(ctx context.Context, req browser.InteractionOpRequest) (*browser.InteractionOpResponse, string, error) {
+	client, _, err := p.clientForContext(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	return client.ExecuteInteractionOp(ctx, req)
+}
+
+// NavigationsBlocked reads the navigation guard counter of the client bound to ctx.
+func (p *browserPoolClient) NavigationsBlocked(ctx context.Context) (int64, error) {
+	client, _, err := p.clientForContext(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return client.NavigationsBlocked(), nil
+}
+
+// PageHoldsSecret scans the whole page of the client bound to ctx.
+func (p *browserPoolClient) PageHoldsSecret(ctx context.Context) (bool, error) {
+	client, _, err := p.clientForContext(ctx)
+	if err != nil {
+		return false, err
+	}
+	return client.PageHoldsSecret(ctx)
+}
+
+func (p *browserPoolClient) ForgetInteractionState(ctx context.Context) error {
+	return p.withClient(ctx, func(client *browser.Client) error {
+		client.ForgetInteractionState()
+		return nil
+	})
+}
+
+func (p *browserPoolClient) ReadVisibleInteractionH3(ctx context.Context, req browser.InteractionObserveRequest, expectedURL string) (*shared.GetTextResult, error) {
+	return withClientResult(ctx, p, func(client *browser.Client) (*shared.GetTextResult, error) {
+		return client.ReadVisibleInteractionH3(ctx, req, expectedURL)
+	})
+}
+
+func (p *browserPoolClient) CheckOpportunityListAnchor(ctx context.Context, opportunityID string, wait time.Duration) error {
+	return p.withClient(ctx, func(client *browser.Client) error {
+		return client.CheckOpportunityListAnchor(ctx, opportunityID, wait)
+	})
+}
+
 func (p *browserPoolClient) GoBack(ctx context.Context) error {
 	return p.withClient(ctx, func(client *browser.Client) error {
 		return client.GoBack(ctx)
@@ -769,6 +850,12 @@ func (p *browserPoolClient) Scroll(ctx context.Context, req shared.ScrollRequest
 func (p *browserPoolClient) GetText(ctx context.Context, req shared.GetTextRequest) (*shared.GetTextResult, error) {
 	return withClientResult(ctx, p, func(client *browser.Client) (*shared.GetTextResult, error) {
 		return client.GetText(ctx, req)
+	})
+}
+
+func (p *browserPoolClient) ReadVisibleH3(ctx context.Context, timeout time.Duration) (*shared.GetTextResult, error) {
+	return withClientResult(ctx, p, func(client *browser.Client) (*shared.GetTextResult, error) {
+		return client.ReadVisibleH3(ctx, timeout)
 	})
 }
 
@@ -858,4 +945,126 @@ func (p *browserPoolClient) SwitchFrame(ctx context.Context, selector string) er
 	return p.withClient(ctx, func(client *browser.Client) error {
 		return client.SwitchFrame(ctx, selector)
 	})
+}
+
+// SetProfileHooks wires the restore and eviction of held profiles.
+func (p *browserPoolClient) SetProfileHooks(restore func(context.Context, string) error, evict func(string), live func(context.Context, string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.profileRestoreFn = restore
+	p.profileEvictFn = evict
+	p.profileLiveFn = live
+}
+
+// heldProfileClient returns the isolated client of an open profile. An evicted
+// profile is restored from its sealed state; an unknown one is refused, never
+// served by a shared browser context.
+func (p *browserPoolClient) heldProfileClient(ctx context.Context, ref string) (*browser.Client, error) {
+	p.mu.Lock()
+	live := p.profileLiveFn
+	p.mu.Unlock()
+	if live != nil {
+		// A session past its bound is closed, not served.
+		if err := live(ctx, ref); err != nil {
+			return nil, err
+		}
+	}
+	if client := p.lookupProfile(ref); client != nil && !client.IsConnected() {
+		// The browser behind it is gone: restore from the sealed state.
+		p.closeProfileClient(ref)
+	} else if client != nil {
+		// Touch the pool binding so the profile is not evicted while in use.
+		if _, _, err := p.Acquire(ctx, ref); err != nil {
+			return nil, err
+		}
+		return client, nil
+	}
+	p.mu.Lock()
+	restore := p.profileRestoreFn
+	p.mu.Unlock()
+	if restore == nil {
+		return nil, shared.ErrValidation("profile is not open: call browser_profile_open")
+	}
+	if err := restore(ctx, ref); err != nil {
+		return nil, err
+	}
+	if client := p.lookupProfile(ref); client != nil {
+		return client, nil
+	}
+	return nil, shared.ErrValidation("profile is not open: call browser_profile_open")
+}
+
+func (p *browserPoolClient) lookupProfile(ref string) *browser.Client {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.profiles[ref]
+}
+
+// openProfileClient creates (or returns) the isolated client of a profile on
+// the pool instance chosen for it. There is no fallback to the shared client:
+// if the browser cannot give a dedicated context the call fails.
+func (p *browserPoolClient) openProfileClient(ctx context.Context, ref string) (*browser.Client, error) {
+	if client := p.lookupProfile(ref); client != nil && client.IsConnected() {
+		return client, nil
+	}
+	_, instanceID, err := p.Acquire(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	inst := p.instances[instanceID]
+	var endpoint string
+	if inst != nil {
+		endpoint = inst.endpoint
+	}
+	p.mu.Unlock()
+	if endpoint == "" {
+		return nil, shared.ErrServiceUnavailable("browser-pool instance")
+	}
+	cfg := *p.baseConfig
+	cfg.CDPEndpoint = endpoint
+	client := browser.NewIsolatedClient(&cfg, p.logger.With(zap.String("profile", shortProfile(ref))))
+	if err := client.Connect(ctx); err != nil {
+		p.releaseProfileBinding(ref)
+		return nil, shared.ErrServiceUnavailable("isolated browser context")
+	}
+	p.mu.Lock()
+	if old := p.profiles[ref]; old != nil {
+		_ = old.Disconnect()
+	}
+	p.profiles[ref] = client
+	p.mu.Unlock()
+	return client, nil
+}
+
+// closeProfileClient disposes the profile's browser context and frees its
+// pool slot.
+func (p *browserPoolClient) closeProfileClient(ref string) {
+	p.mu.Lock()
+	client := p.profiles[ref]
+	delete(p.profiles, ref)
+	p.mu.Unlock()
+	if client != nil {
+		_ = client.Disconnect()
+	}
+	p.releaseProfileBinding(ref)
+}
+
+func (p *browserPoolClient) releaseProfileBinding(ref string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if binding, ok := p.sessions[ref]; ok {
+		if inst, ok := p.instances[binding.instanceID]; ok && inst.activeSessions > 0 {
+			inst.activeSessions--
+		}
+		delete(p.sessions, ref)
+	}
+}
+
+func shortProfile(ref string) string {
+	id := strings.TrimPrefix(ref, shared.ProfileKeyPrefix)
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	return id
 }

@@ -29,7 +29,7 @@ func NewClickTool(browserManager *business.BrowserManager, logger *zap.Logger) *
 func (t *ClickTool) Definition() mcp.Tool {
 	return mcp.Tool{
 		Name:        "browser_click",
-		Description: "Click on an element in the page using a CSS selector. The element must be visible and clickable.",
+		Description: "Click on an element using the legacy selector/ref interface, adapted to interaction-dom/v1; the kernel must resolve a unique visible semantic target.",
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{

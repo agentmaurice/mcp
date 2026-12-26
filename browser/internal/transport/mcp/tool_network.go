@@ -183,10 +183,10 @@ func (t *NetworkMockTool) Handler() server.ToolHandlerFunc {
 		}
 
 		return createTextResult(map[string]interface{}{
-			"mock_id":   mockID,
-			"message":   "Mock rule registered",
+			"mock_id":     mockID,
+			"message":     "Mock rule registered",
 			"url_pattern": urlPattern,
-			"method":    method,
+			"method":      method,
 		})
 	}
 }

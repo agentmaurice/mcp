@@ -29,7 +29,7 @@ func NewFillTool(browserManager *business.BrowserManager, logger *zap.Logger) *F
 func (t *FillTool) Definition() mcp.Tool {
 	return mcp.Tool{
 		Name:        "browser_fill",
-		Description: "Fill a form field with text. Use for input fields, textareas, and contenteditable elements.",
+		Description: "Fill a form field through the legacy selector/ref interface adapted to interaction-dom/v1; use for input fields, textareas, and contenteditable elements.",
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{

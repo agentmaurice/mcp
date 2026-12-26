@@ -1,0 +1,7 @@
+{
+  "name": "@agent-maurice/interaction-dom",
+  "version": "0.1.4",
+  "contract_commit": "35f82d59d39a790fddc3f4f217bb947632d3cfcb",
+  "asset": "interaction-dom.js",
+  "sha256": "987840984a3adcfd988e8bbbe06798ece24eb24ce08199d72015b15e7bb06435"
+}

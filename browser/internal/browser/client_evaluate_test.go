@@ -47,4 +47,3 @@ func TestBuildEvaluateScriptCandidates_DedupesCandidates(t *testing.T) {
 		seen[candidate] = struct{}{}
 	}
 }
-

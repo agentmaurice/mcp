@@ -234,7 +234,7 @@ func ComputePixelDiff(beforeBytes, afterBytes []byte, threshold float64) (*DiffR
 
 			dist := pixelDistance(r1, g1, b1, r2, g2, b2)
 			if dist > threshold/100.0 { // threshold is normalized
-				idx := (y - bounds.Min.Y) * width + (x - bounds.Min.X)
+				idx := (y-bounds.Min.Y)*width + (x - bounds.Min.X)
 				diffMap[idx] = true
 				diffPixelCount++
 			}

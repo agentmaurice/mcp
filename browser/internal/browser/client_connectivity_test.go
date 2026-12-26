@@ -49,4 +49,3 @@ func TestRequireSessionLockedRejectsCancelledContext(t *testing.T) {
 		t.Fatalf("expected transient unavailable error, got %v", err)
 	}
 }
-

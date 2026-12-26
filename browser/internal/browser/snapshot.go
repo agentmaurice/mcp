@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -56,9 +57,6 @@ const snapshotExtractionScript = `
   }
 
   function getName(el) {
-    const ariaLabel = text(el.getAttribute('aria-label'));
-    if (ariaLabel) return ariaLabel;
-
     const labelledBy = text(el.getAttribute('aria-labelledby'));
     if (labelledBy) {
       const parts = labelledBy
@@ -69,6 +67,9 @@ const snapshotExtractionScript = `
         .filter(Boolean);
       if (parts.length) return parts.join(' ');
     }
+
+    const ariaLabel = text(el.getAttribute('aria-label'));
+    if (ariaLabel) return ariaLabel;
 
     if (el.labels && el.labels.length) {
       const labels = Array.from(el.labels).map((label) => text(label.textContent)).filter(Boolean);
@@ -154,6 +155,7 @@ const snapshotExtractionScript = `
     const elementText = text(el.innerText || el.textContent).slice(0, 160);
 
     elements.push({
+      legacy_ref: el.getAttribute('data-fm-uid'),
       selector,
       role,
       name,
@@ -179,16 +181,24 @@ const snapshotExtractionScript = `
 
 // Snapshot captures semantic interactive elements from the current page.
 func (c *Client) Snapshot(ctx context.Context, req shared.SnapshotRequest) (*shared.SnapshotResult, error) {
+	return c.snapshot(ctx, req, true)
+}
+
+// A selector lookup must not invalidate the caller's published references.
+func (c *Client) snapshot(ctx context.Context, req shared.SnapshotRequest, publish bool) (*shared.SnapshotResult, error) {
+	maxElements := req.MaxElements
+	if maxElements <= 0 {
+		maxElements = 200
+	}
+	kernelObservation, err := c.observeLegacyKernel(ctx, min(maxElements, 100), publish)
+	if err != nil {
+		return nil, err
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	if !c.connected {
 		return nil, shared.ErrServiceUnavailable("browser")
-	}
-
-	maxElements := req.MaxElements
-	if maxElements <= 0 {
-		maxElements = 200
 	}
 
 	format := req.Format
@@ -208,6 +218,11 @@ func (c *Client) Snapshot(ctx context.Context, req shared.SnapshotRequest) (*sha
 	}); err != nil {
 		return nil, shared.ErrBrowserAction("snapshot", err)
 	}
+	if kernelObservation != nil {
+		if err := mergeKernelObservation(raw, kernelObservation); err != nil {
+			return nil, err
+		}
+	}
 
 	rawElements, _ := raw["elements"].([]interface{})
 	elements := make([]shared.SnapshotElement, 0, len(rawElements))
@@ -216,7 +231,9 @@ func (c *Client) Snapshot(ctx context.Context, req shared.SnapshotRequest) (*sha
 		if !ok {
 			continue
 		}
+		target, _ := m["target"].(*shared.SnapshotTarget)
 		elements = append(elements, shared.SnapshotElement{
+			Target:      target,
 			Ref:         fmt.Sprintf("@e%d", i+1),
 			Selector:    getMapString(m, "selector"),
 			Role:        getMapString(m, "role"),
@@ -250,6 +267,76 @@ func (c *Client) Snapshot(ctx context.Context, req shared.SnapshotRequest) (*sha
 		Truncated:  truncated,
 		Elements:   elements,
 	}, nil
+}
+
+type kernelSnapshotElement struct {
+	LegacyRef      string `json:"legacy_ref"`
+	ElementRef     string `json:"element_ref"`
+	Role           string `json:"role"`
+	AccessibleName string `json:"accessible_name"`
+	Visible        bool   `json:"visible"`
+}
+
+type kernelSnapshotResult struct {
+	Elements []kernelSnapshotElement `json:"elements"`
+}
+
+// mergeKernelObservation makes the pinned kernel the source of discovery
+// membership while retaining legacy selector metadata for old callers.
+func mergeKernelObservation(raw map[string]interface{}, observation *InteractionOpResponse) error {
+	var result kernelSnapshotResult
+	if err := json.Unmarshal(observation.Result, &result); err != nil {
+		return fmt.Errorf("decode interaction discovery result: %w", err)
+	}
+	var coverage struct {
+		Elements string `json:"elements"`
+	}
+	// Treat missing coverage as incomplete rather than reporting a full page.
+	if len(observation.Coverage) > 0 {
+		if err := json.Unmarshal(observation.Coverage, &coverage); err != nil {
+			return fmt.Errorf("decode interaction discovery coverage: %w", err)
+		}
+	}
+	legacy, _ := raw["elements"].([]interface{})
+	// aria labels can repeat. Only enrich a kernel entry with metadata from
+	// its own observed node. Ambiguous or missing markers yield no CSS.
+	metadata := make(map[string]map[string]interface{}, len(legacy))
+	for _, candidate := range legacy {
+		m, _ := candidate.(map[string]interface{})
+		id := getMapString(m, "legacy_ref")
+		if id == "" {
+			continue
+		}
+		if _, exists := metadata[id]; exists {
+			metadata[id] = nil
+			continue
+		}
+		metadata[id] = m
+	}
+	merged := make([]interface{}, 0, len(result.Elements))
+	for _, element := range result.Elements {
+		entry := map[string]interface{}{
+			"role": element.Role, "name": element.AccessibleName, "visible": element.Visible,
+		}
+		if m := metadata[element.LegacyRef]; m != nil && getMapString(m, "role") == element.Role && getMapString(m, "name") == element.AccessibleName {
+			for key, value := range m {
+				entry[key] = value
+			}
+		}
+		if element.ElementRef == "" {
+			return fmt.Errorf("missing interaction discovery element ref")
+		}
+		entry["target"] = &shared.SnapshotTarget{
+			SessionRef: observation.Context.SessionRef, ScopeRef: observation.Context.ScopeRef,
+			ObservationRef: observation.Context.ObservationRef, ElementRef: element.ElementRef,
+			Role: element.Role, Name: element.AccessibleName,
+		}
+		merged = append(merged, entry)
+	}
+	raw["elements"] = merged
+	raw["total"] = len(merged)
+	raw["truncated"] = coverage.Elements != "complete"
+	return nil
 }
 
 func getMapString(m map[string]interface{}, key string) string {

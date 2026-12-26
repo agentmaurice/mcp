@@ -31,7 +31,7 @@ func NewSnapshotTool(browserManager *business.BrowserManager, logger *zap.Logger
 func (t *SnapshotTool) Definition() mcp.Tool {
 	return mcp.Tool{
 		Name:        "browser_snapshot",
-		Description: "Capture a compact semantic snapshot of interactive page elements and return reusable refs like @e1, @e2.",
+		Description: "Capture a compact semantic snapshot after an interaction-dom/v1 observation gate and return reusable refs like @e1, @e2.",
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{
@@ -42,7 +42,7 @@ func (t *SnapshotTool) Definition() mcp.Tool {
 				},
 				"max_elements": map[string]interface{}{
 					"type":        "integer",
-					"description": "Maximum number of elements in the snapshot (default: 200).",
+					"description": "Requested element limit (default: 200). The kernel returns at most 100 per observation. Check truncated for partial results.",
 				},
 				"include_hidden": map[string]interface{}{
 					"type":        "boolean",

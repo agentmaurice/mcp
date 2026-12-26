@@ -1,0 +1,111 @@
+{
+  "ref": "profile:twenty:opportunities",
+  "version": "1.1.0",
+  "origines": [
+    "http://127.0.0.1:19936"
+  ],
+  "qualification": "banc Twenty réel d'AGENT-2136 (v2.55.0, local) ; le DOM d'un autre Twenty reste à qualifier",
+  "marqueurs": {
+    "twenty.record": {
+      "locator": {"kind": "role_name", "value": "Filter timeline", "exact": true},
+      "note": "la chronologie n'existe que sur la page d'une fiche (les boutons d'en-tête ont un clone hors écran que le noyau compte : ambigus) ; le noyau ne voit que les éléments interactifs (le titre h3 n'en est pas un) : l'identité de la fiche tient à l'URL finale"
+    },
+    "twenty.panel": {
+      "locator": {"kind": "role_name", "value": "Expand record", "exact": true},
+      "note": "le clic dans la liste ouvre la fiche dans le panneau latéral (?panel=) ; l'identité tient à l'URL finale"
+    },
+    "twenty.list": {
+      "locator": {"kind": "role_name", "value": "Collapse sidebar", "exact": true}
+    },
+    "twenty.favori": {
+      "locator": {"kind": "role_name", "value": "Remove from Favorites", "exact": true},
+      "note": "le bouton ne devient « Remove » que lorsque le serveur a enregistré le favori"
+    },
+    "twenty.non-favori": {
+      "locator": {"kind": "role_name", "value": "Add to Favorites", "exact": true}
+    }
+  },
+  "capacites": [
+    {
+      "id": "opportunity.open",
+      "version": "1.0.0",
+      "effet": "lecture",
+      "arguments": [],
+      "note": "la fiche est ouverte par open_path (/object/opportunity/<id>) ; l'outil exige que la page atterrisse sur ce chemin",
+      "deroule": [
+        {"op": "observe"},
+        {"op": "wait", "query": {"locator": {"kind": "role_name", "value": "Filter timeline", "exact": true}}, "condition": "present"}
+      ],
+      "postcondition": "twenty.record"
+    },
+    {
+      "id": "opportunity.list",
+      "version": "1.0.0",
+      "effet": "lecture",
+      "arguments": [],
+      "deroule": [
+        {"op": "observe"},
+        {"op": "wait", "query": {"locator": {"kind": "role_name", "value": "Collapse sidebar", "exact": true}}, "condition": "present"}
+      ],
+      "postcondition": "twenty.list"
+    },
+    {
+      "id": "opportunity.open_from_list",
+      "version": "1.0.0",
+      "effet": "lecture",
+      "arguments": ["link"],
+      "note": "scenario:twenty/opportunity-open r1 : cliquer le lien de la fiche dans la liste (le nom accessible du lien porte l'initiale de la société)",
+      "deroule": [
+        {"op": "observe"},
+        {"op": "wait", "query": {"locator": {"kind": "role_name", "value": "{{link}}", "exact": true}}, "condition": "present"},
+        {"op": "find", "as": "lien", "locator": {"kind": "role_name", "value": "{{link}}", "exact": true}},
+        {"op": "interact", "target": "lien", "action": {"kind": "click"}}
+      ],
+      "postcondition": "twenty.panel"
+    },
+    {
+      "id": "opportunity.current",
+      "version": "1.0.0",
+      "effet": "lecture",
+      "arguments": [],
+      "note": "relit la page courante sans naviguer (réconciliation) : la fiche ouverte dans le panneau",
+      "deroule": [{"op": "observe"}],
+      "postcondition": "twenty.panel"
+    },
+    {
+      "id": "opportunity.favorite.add",
+      "version": "1.1.0",
+      "effet": "ecriture",
+      "arguments": [],
+      "deroule": [
+        {"op": "observe"},
+        {"op": "wait", "query": {"locator": {"kind": "role_name", "value": "Add to Favorites", "exact": true}}, "condition": "present"},
+        {"op": "find", "as": "favori", "locator": {"kind": "role_name", "value": "Add to Favorites", "exact": true}},
+        {"op": "interact", "target": "favori", "action": {"kind": "click"}}
+      ],
+      "postcondition": "twenty.favori"
+    },
+    {
+      "id": "opportunity.favorite.check",
+      "version": "1.0.0",
+      "effet": "lecture",
+      "arguments": [],
+      "deroule": [{"op": "observe"}],
+      "postcondition": "twenty.favori"
+    },
+    {
+      "id": "opportunity.favorite.remove",
+      "version": "1.0.0",
+      "effet": "ecriture",
+      "arguments": [],
+      "note": "annule opportunity.favorite.add : l'effet du banc est réellement réversible",
+      "deroule": [
+        {"op": "observe"},
+        {"op": "wait", "query": {"locator": {"kind": "role_name", "value": "Remove from Favorites", "exact": true}}, "condition": "present"},
+        {"op": "find", "as": "favori", "locator": {"kind": "role_name", "value": "Remove from Favorites", "exact": true}},
+        {"op": "interact", "target": "favori", "action": {"kind": "click"}}
+      ],
+      "postcondition": "twenty.non-favori"
+    }
+  ]
+}

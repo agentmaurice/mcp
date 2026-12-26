@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/app"
+	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/browser/interactiondom"
 	"github.com/agentmaurice/mcpchatui/mcp/shared/sidecar"
 	"github.com/agentmaurice/mcpchatui/mcp/shared/version"
 )
@@ -15,6 +16,9 @@ import (
 func main() {
 	if version.HandleVersionFlag() {
 		return
+	}
+	if err := interactiondom.Check(); err != nil {
+		log.Fatalf("embedded interaction DOM asset is invalid: %v", err)
 	}
 
 	// Sidecar self-registration (no-op in standalone mode).

@@ -15,9 +15,10 @@ type NavigateResult struct {
 
 // ClickRequest represents a click action request
 type ClickRequest struct {
-	Selector string `json:"selector"`
-	Ref      string `json:"ref,omitempty"`     // element reference from snapshot (e.g. @e1)
-	Timeout  int    `json:"timeout,omitempty"` // in milliseconds
+	Target   *SnapshotTarget `json:"-"`
+	Selector string          `json:"selector"`
+	Ref      string          `json:"ref,omitempty"`     // element reference from snapshot (e.g. @e1)
+	Timeout  int             `json:"timeout,omitempty"` // in milliseconds
 }
 
 // ClickResult represents the result of a click action
@@ -28,11 +29,12 @@ type ClickResult struct {
 
 // FillRequest represents a form fill request
 type FillRequest struct {
-	Selector string `json:"selector"`
-	Ref      string `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
-	Value    string `json:"value"`
-	Clear    bool   `json:"clear,omitempty"` // clear before typing
-	Timeout  int    `json:"timeout,omitempty"`
+	Target   *SnapshotTarget `json:"-"`
+	Selector string          `json:"selector"`
+	Ref      string          `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
+	Value    string          `json:"value"`
+	Clear    bool            `json:"clear,omitempty"` // clear before typing
+	Timeout  int             `json:"timeout,omitempty"`
 }
 
 // FillResult represents the result of a fill action
@@ -89,6 +91,7 @@ type WaitForSelectorRequest struct {
 	Ref      string `json:"ref,omitempty"`   // element reference from snapshot (e.g. @e1)
 	State    string `json:"state,omitempty"` // visible, hidden, attached, detached
 	Timeout  int    `json:"timeout,omitempty"`
+	CSSOnly  bool   `json:"-"`
 }
 
 // WaitForSelectorResult represents the result of waiting
@@ -109,10 +112,11 @@ type EvaluateResult struct {
 
 // SelectOptionRequest represents a select option request
 type SelectOptionRequest struct {
-	Selector string   `json:"selector"`
-	Ref      string   `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
-	Values   []string `json:"values"`        // values to select
-	Timeout  int      `json:"timeout,omitempty"`
+	Target   *SnapshotTarget `json:"-"`
+	Selector string          `json:"selector"`
+	Ref      string          `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
+	Values   []string        `json:"values"`        // values to select
+	Timeout  int             `json:"timeout,omitempty"`
 }
 
 // SelectOptionResult represents the result of select option
@@ -157,19 +161,27 @@ type SnapshotRequest struct {
 	IncludeHidden bool   `json:"include_hidden,omitempty"` // include hidden elements
 }
 
+// SnapshotTarget binds a compact ref to a kernel observation. It is passed
+// only inside the server and is never read from or returned to MCP callers.
+type SnapshotTarget struct {
+	SessionRef, ScopeRef, ObservationRef, ElementRef string
+	Role, Name                                       string
+}
+
 // SnapshotElement is one interactive element exposed to the LLM with a compact ref.
 type SnapshotElement struct {
-	Ref         string `json:"ref"`
-	Selector    string `json:"selector"`
-	Role        string `json:"role,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Tag         string `json:"tag,omitempty"`
-	Type        string `json:"type,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Placeholder string `json:"placeholder,omitempty"`
-	TestID      string `json:"test_id,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Alt         string `json:"alt,omitempty"`
+	Target      *SnapshotTarget `json:"-"`
+	Ref         string          `json:"ref"`
+	Selector    string          `json:"selector"`
+	Role        string          `json:"role,omitempty"`
+	Name        string          `json:"name,omitempty"`
+	Tag         string          `json:"tag,omitempty"`
+	Type        string          `json:"type,omitempty"`
+	Text        string          `json:"text,omitempty"`
+	Placeholder string          `json:"placeholder,omitempty"`
+	TestID      string          `json:"test_id,omitempty"`
+	Title       string          `json:"title,omitempty"`
+	Alt         string          `json:"alt,omitempty"`
 }
 
 // SnapshotResult is the result of a page snapshot.
@@ -255,9 +267,9 @@ type CaptureRequest struct {
 
 // CaptureResult represents the result of a capture
 type CaptureResult struct {
-	CaptureID  string         `json:"capture_id"`
+	CaptureID  string          `json:"capture_id"`
 	Dimensions ImageDimensions `json:"dimensions"`
-	Timestamp  string         `json:"timestamp"`
+	Timestamp  string          `json:"timestamp"`
 }
 
 // ImageDimensions represents width/height of an image
@@ -287,10 +299,10 @@ type VisualDiffRegion struct {
 
 // VisualDiffResult represents the result of a visual diff
 type VisualDiffResult struct {
-	Match          bool              `json:"match"`
-	DiffPercentage float64           `json:"diff_percentage"`
-	DiffPixelCount int               `json:"diff_pixel_count"`
-	Dimensions     ImageDimensions   `json:"dimensions"`
+	Match          bool               `json:"match"`
+	DiffPercentage float64            `json:"diff_percentage"`
+	DiffPixelCount int                `json:"diff_pixel_count"`
+	Dimensions     ImageDimensions    `json:"dimensions"`
 	Regions        []VisualDiffRegion `json:"regions,omitempty"`
 }
 

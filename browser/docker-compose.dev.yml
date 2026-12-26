@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   lightpanda:
-    image: lightpanda/browser:0.3.6@sha256:bf2328538effa8392166d0cbdba9943a2c97fd19cd2e75b88c8c6f0cf03a1be
+    image: lightpanda/browser:1.0.11@sha256:a289d34334a95307e8143d3925cd1d5fe80c55321d0daac00dafba535147bb8d
     ports:
       - "9222:9222"
     environment:

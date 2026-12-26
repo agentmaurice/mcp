@@ -14,4 +14,3 @@ func TestMarkdownExtractionScriptHasNullSafeFallback(t *testing.T) {
 		t.Fatalf("expected markdown fallback to guard document.documentElement access")
 	}
 }
-

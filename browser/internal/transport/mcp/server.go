@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -36,6 +37,16 @@ type Server struct {
 	stdioDone      chan struct{}
 	running        bool
 	mu             sync.RWMutex
+
+	// contextKeys resolves a context key by identifier (AGENT-2146); nil
+	// refuses every signed context. authority is the control authority of the
+	// held-session tools; nil refuses them.
+	contextKeys func(string) []byte
+	authority   profileAuthority
+	// capabilities are the entity profiles published by the operator.
+	capabilities *capabilityRegistry
+	// capabilityTool prepares a capability run before its authority claim.
+	capabilityTool *CapabilityRunTool
 }
 
 // NewServer creates a new MCP server
@@ -68,6 +79,22 @@ func (s *Server) Start(ctx context.Context) error {
 		server.WithLogging(),
 	)
 
+	if s.contextKeys == nil {
+		if ring := loadProfileContextKeys(); ring != nil {
+			s.contextKeys = ring.key
+		}
+	}
+	if s.capabilities == nil {
+		reg, err := loadCapabilityRegistry()
+		if err != nil {
+			return fmt.Errorf("entity profiles: %w", err)
+		}
+		s.capabilities = reg
+	}
+	if s.authority == nil {
+		s.authority = newProfileAuthorityFromEnv()
+	}
+
 	s.mcpServer = mcpServer
 	s.modernServer = newModernMCPServer("browser-mcp", "1.0.0")
 
@@ -94,7 +121,7 @@ func (s *Server) Start(ctx context.Context) error {
 		mux.HandleFunc(s.config.MessagePath, s.corsMiddleware(sseServer.ServeHTTP))
 
 		// MCP streamable HTTP handler (stateless JSON-RPC) for sidecar integration.
-		mux.HandleFunc("/mcp", s.corsMiddleware(s.modernHandler.ServeHTTP))
+		mux.HandleFunc("/mcp", s.corsMiddleware(profileContextMiddleware(s.contextKeys, s.modernHandler).ServeHTTP))
 
 		// Health check handler
 		mux.HandleFunc(s.config.HealthPath, s.corsMiddleware(s.healthHandler))
@@ -291,8 +318,34 @@ func (s *Server) registerTools() {
 	listFramesTool := NewListFramesTool(s.browserManager, s.logger)
 	s.addTool(listFramesTool.Definition(), listFramesTool.Handler())
 
-	s.logger.Info("MCP tools registered", zap.Int("count", 32))
+	interactionObserveTool := NewInteractionObserveTool(s.browserManager, s.logger)
+	s.addTool(interactionObserveTool.Definition(), interactionObserveTool.Handler())
+
+	interactionReplayTool := NewInteractionReplayTool(s.browserManager, s.logger)
+	s.addTool(interactionReplayTool.Definition(), interactionReplayTool.Handler())
+
+	profileTools := NewProfileTools(s.browserManager, s.logger)
+	s.addTool(profileTools.OpenDefinition(), profileTools.OpenHandler())
+	s.addTool(profileTools.StatusDefinition(), profileTools.StatusHandler())
+	s.addTool(profileTools.CloseDefinition(), profileTools.CloseHandler())
+
+	attachFileTool := NewAttachFileTool(s.browserManager, s.logger)
+	s.addTool(attachFileTool.Definition(), attachFileTool.Handler())
+
+	capabilityTool := NewCapabilityRunTool(s.browserManager, func() *capabilityRegistry { return s.capabilities }, s.logger)
+	s.addCapabilityTool(capabilityTool)
+
+	s.logger.Info("MCP tools registered", zap.Int("count", 39))
 }
+
+// addCapabilityTool registers browser_capability_run: the wrapper prepares its
+// plan before the authority claim.
+func (s *Server) addCapabilityTool(t *CapabilityRunTool) {
+	s.capabilityTool = t
+	s.addTool(t.Definition(), t.Handler())
+}
+
+var errToolResult = errors.New("tool returned an error result")
 
 func (s *Server) addTool(def mcp.Tool, handler server.ToolHandlerFunc) {
 	def = withSessionKeySchema(def)
@@ -307,7 +360,83 @@ func (s *Server) addTool(def mcp.Tool, handler server.ToolHandlerFunc) {
 				err = nil
 			}
 		}()
+		// The signed context of the trusted caller also travels in the _meta of
+		// the call, which is how stdio and the sidecar's MQTT relay carry it.
+		ctx, ctxErr := bindTrustedProfile(ctx, s.contextKeys, request)
+		if ctxErr != nil {
+			return createErrorResult(errors.New("profile_context_invalid: the signed caller context was refused")), nil
+		}
 		sessionKey := extractSessionKeyFromArgs(request.Params.Arguments)
+		if isProfileControlTool(toolName) {
+			if err := authorizeProfileScope(ctx, toolName); err != nil {
+				return createErrorResult(err), nil
+			}
+			trusted, _ := shared.TrustedProfileFromContext(ctx)
+			// status and close name their profile: another person's is refused
+			// before the authority is asked to dispatch anything.
+			// open names no profile; a capability run takes its identity from the
+			// signed context alone and checks any profile_ref it is given itself.
+			if toolName != "browser_profile_open" && toolName != capabilityRunToolName {
+				if err := authorizeProfileKey(ctx, strings.TrimSpace(argString(request, "profile_ref"))); err != nil {
+					return createErrorResult(err), nil
+				}
+			}
+			// A capability run is checked and bound before the authority is
+			// asked anything (AGENT-2190): the claim and the begin present the
+			// capability and the arguments of this plan, and the effect runs
+			// this plan and no other.
+			var plan *capabilityPlan
+			if toolName == capabilityRunToolName {
+				if s.capabilityTool == nil {
+					return createErrorResult(errors.New("capability_unavailable: no capability tool on this instance")), nil
+				}
+				p, perr := s.capabilityTool.prepare(ctx, request)
+				if perr != nil {
+					return createErrorResult(perr), nil
+				}
+				plan = p
+				ctx = withCapabilityPlan(ctx, plan)
+			}
+			var res *mcp.CallToolResult
+			err := runControlOperation(ctx, s.authority, trusted, controlBinding(trusted, plan), func() error {
+				var herr error
+				res, herr = handler(shared.WithSessionKey(ctx, sessionKey), request)
+				if herr != nil {
+					return herr
+				}
+				if res != nil && res.IsError {
+					return errToolResult
+				}
+				return nil
+			})
+			if err != nil && !errors.Is(err, errToolResult) {
+				return createErrorResult(err), nil
+			}
+			return res, nil
+		}
+		if shared.IsProfileSessionKey(sessionKey) {
+			// A held profile is only served to the identity a trusted caller
+			// bound outside the model.
+			if err := authorizeProfileKey(ctx, sessionKey); err != nil {
+				return createErrorResult(err), nil
+			}
+			if err := authorizeProfileScope(ctx, toolName); err != nil {
+				return createErrorResult(err), nil
+			}
+			// A held session only travels on the entity's own site: refused
+			// before anything is loaded.
+			if toolName == "browser_navigate" {
+				if svc := s.browserManager.Profiles(); svc != nil {
+					target := ""
+					if m, ok := request.Params.Arguments.(map[string]interface{}); ok {
+						target, _ = getStringArg(m, "url", false)
+					}
+					if err := svc.AllowNavigation(sessionKey, target); err != nil {
+						return createErrorResult(err), nil
+					}
+				}
+			}
+		}
 		ctx = shared.WithSessionKey(ctx, sessionKey)
 		return handler(ctx, request)
 	}
@@ -387,4 +516,13 @@ func supportsHTTPTransport(mode string) bool {
 
 func supportsSTDIOTransport(mode string) bool {
 	return mode == "stdio" || mode == "both"
+}
+
+func argString(request mcp.CallToolRequest, key string) string {
+	m, ok := request.Params.Arguments.(map[string]interface{})
+	if !ok {
+		return ""
+	}
+	v, _ := m[key].(string)
+	return v
 }

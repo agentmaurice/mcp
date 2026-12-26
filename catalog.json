@@ -1,6 +1,6 @@
 {
   "schema_version": "agentmaurice.mcp-catalog/v1",
-  "generated_at": "2026-11-10T14:51:53Z",
+  "generated_at": "2026-12-26T07:05:55Z",
   "repository": "https://github.com/agentmaurice/mcp",
   "registry": "ghcr.io/agentmaurice/mcp",
   "servers": [
@@ -202,8 +202,8 @@
     {
       "slug": "browser",
       "kind": "server",
-      "version": "v1.0.30",
-      "commit": "56d5b588f624c9800a20383a6d13a34ea1dcd954",
+      "version": "v1.0.31",
+      "commit": "fb3088a8238b07a10a94f58bb802268b8695491c",
       "description": "A Model Context Protocol (MCP) server for browser automation, built in Go. This server enables AI agents to control a web browser through a standardized protocol.",
       "sidecar_compatible": true,
       "one_compatible": true,
@@ -211,25 +211,25 @@
       "requires": [
         "chromium-cdp"
       ],
-      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.30@sha256:2ab4f62ed7af2b3d8c30078b445dc636f9189a4ad4b842f24bcdcc4c8b421fa5",
+      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.31@sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e",
       "images": [
         {
           "name": "browser",
-          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.30@sha256:db1b56f696122b480d61a6351588ed8828dc02050173214937be9ce7738a8c72",
+          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.31@sha256:4c7d8cfd8f3ed6cdb48b2cf5eecd20f6e097bc87712245d429f8a09c914d902f",
           "role": "standalone",
-          "digest": "sha256:db1b56f696122b480d61a6351588ed8828dc02050173214937be9ce7738a8c72"
+          "digest": "sha256:4c7d8cfd8f3ed6cdb48b2cf5eecd20f6e097bc87712245d429f8a09c914d902f"
         },
         {
           "name": "browser-sidecar",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.30@sha256:2ab4f62ed7af2b3d8c30078b445dc636f9189a4ad4b842f24bcdcc4c8b421fa5",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.31@sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e",
           "role": "sidecar",
-          "digest": "sha256:2ab4f62ed7af2b3d8c30078b445dc636f9189a4ad4b842f24bcdcc4c8b421fa5"
+          "digest": "sha256:a185e5171822381122f9387c69e794f3f019bd9b5bd4d43cc798555dd0eaf75e"
         },
         {
           "name": "browser-pool-manager",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.30@sha256:bc4e6c659f4f09b733f901a32a9eeada396c2449073272503ce754de85fedcf7",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.31@sha256:1f2f731df80fb67e12bbbd8eeac258b73f03f51dab7c9a629591096fc8ad6899",
           "role": "standalone",
-          "digest": "sha256:bc4e6c659f4f09b733f901a32a9eeada396c2449073272503ce754de85fedcf7"
+          "digest": "sha256:1f2f731df80fb67e12bbbd8eeac258b73f03f51dab7c9a629591096fc8ad6899"
         }
       ],
       "tools": [],

@@ -1,0 +1,62 @@
+{
+  "contract": "capability-arguments/v1",
+  "rule": "Refus des arguments d'une capacité de profil (AGENT-2187, AGENT-2190, AGENT-2199). Une clé est refusée par mot une fois retirés les mots où « script » n'est qu'une sous-chaîne ; une valeur ne porte ni JavaScript, ni balisage, ni adresse. Les clés des vecteurs sont en minuscules : la grammaire des clés et les plafonds de taille restent propres à chaque consommateur.",
+  "safe_script_words": ["description", "descriptif", "descriptor", "prescription", "subscription", "transcript", "manuscript", "inscription"],
+  "unsafe_key_words": ["url", "selector", "html", "script", "javascript"],
+  "keys": [
+    {"key": "url", "verdict": "refuse"},
+    {"key": "page_url", "verdict": "refuse"},
+    {"key": "curl", "verdict": "refuse"},
+    {"key": "selector", "verdict": "refuse"},
+    {"key": "css_selector", "verdict": "refuse"},
+    {"key": "html", "verdict": "refuse"},
+    {"key": "inner_html", "verdict": "refuse"},
+    {"key": "script", "verdict": "refuse"},
+    {"key": "scripts", "verdict": "refuse"},
+    {"key": "my_script", "verdict": "refuse"},
+    {"key": "javascript", "verdict": "refuse"},
+    {"key": "description_script", "verdict": "refuse"},
+    {"key": "inscription_html", "verdict": "refuse"},
+    {"key": "descriptionscript", "verdict": "refuse"},
+    {"key": "name", "verdict": "accept"},
+    {"key": "tab", "verdict": "accept"},
+    {"key": "record_id", "verdict": "accept"},
+    {"key": "description", "verdict": "accept"},
+    {"key": "descriptif", "verdict": "accept"},
+    {"key": "descriptor", "verdict": "accept"},
+    {"key": "prescription_id", "verdict": "accept"},
+    {"key": "subscription", "verdict": "accept"},
+    {"key": "transcript", "verdict": "accept"},
+    {"key": "manuscript", "verdict": "accept"},
+    {"key": "inscription", "verdict": "accept"}
+  ],
+  "values": [
+    {"value": "javascript:alert(1)", "verdict": "refuse"},
+    {"value": "JavaScript :alert(1)", "verdict": "refuse"},
+    {"value": "<b>", "verdict": "refuse"},
+    {"value": "</div>", "verdict": "refuse"},
+    {"value": "a>b", "verdict": "refuse"},
+    {"value": "a < b", "verdict": "refuse"},
+    {"value": "see <a href=x>", "verdict": "refuse"},
+    {"value": "https://example.test", "verdict": "refuse"},
+    {"value": "HTTP://example.test", "verdict": "refuse"},
+    {"value": "file://etc/passwd", "verdict": "refuse"},
+    {"value": "data://x", "verdict": "refuse"},
+    {"value": "x", "verdict": "accept"},
+    {"value": "Jean Dupont", "verdict": "accept"},
+    {"value": "javascript is a language", "verdict": "accept"},
+    {"value": "http", "verdict": "accept"},
+    {"value": "mailto:jean@example.test", "verdict": "accept"},
+    {"value": "tel:+33123456789", "verdict": "accept"}
+  ],
+  "mcp_browser_only": {
+    "note": "MCP Browser refuse en plus les URI data: ; Relay et l'extension Chrome AM ne sont pas tenus de les refuser.",
+    "values": [
+      {"value": "data:text/plain,hi", "verdict": "refuse"},
+      {"value": "data:;base64,AAAA", "verdict": "refuse"},
+      {"value": "DATA: image/png;base64,AAAA", "verdict": "refuse"},
+      {"value": "metadata: none", "verdict": "accept"},
+      {"value": "data: none", "verdict": "accept"}
+    ]
+  }
+}

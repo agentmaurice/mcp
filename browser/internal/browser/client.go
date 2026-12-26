@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"go.uber.org/zap"
 
@@ -30,7 +32,17 @@ type Client struct {
 	connected   bool
 	mu          sync.RWMutex
 	// opMu serializes chromedp operations against this client.
-	opMu sync.Mutex
+	opMu              sync.Mutex
+	interactionMu     sync.Mutex
+	interactionWorlds map[string]*interactionWorld
+	// interactionAssetFn is test-only fault injection; production always loads
+	// the embedded, provenance-checked asset.
+	interactionAssetFn func() ([]byte, error)
+	// isolated makes Connect open a dedicated browser context, so cookies and
+	// storage are never shared with another profile (AGENT-1971 HOME-SI-02).
+	isolated bool
+	// guard keeps this client's tabs on the sites of its entity.
+	guard navGuard
 }
 
 type containsSelectorPattern struct {
@@ -41,9 +53,17 @@ type containsSelectorPattern struct {
 // NewClient creates a new browser client
 func NewClient(cfg *config.BrowserConfig, logger *zap.Logger) *Client {
 	return &Client{
-		config: cfg,
-		logger: logger.Named("browser-client"),
+		config:            cfg,
+		logger:            logger.Named("browser-client"),
+		interactionWorlds: make(map[string]*interactionWorld),
 	}
+}
+
+// NewIsolatedClient creates a client whose browser context is its own.
+func NewIsolatedClient(cfg *config.BrowserConfig, logger *zap.Logger) *Client {
+	c := NewClient(cfg, logger)
+	c.isolated = true
+	return c
 }
 
 // Connect establishes connection to the browser via CDP.
@@ -83,6 +103,9 @@ func (c *Client) Connect(_ context.Context) error {
 		}),
 	}
 
+	if c.isolated {
+		opts = append(opts, chromedp.WithNewBrowserContext())
+	}
 	browserCtx, cancel := chromedp.NewContext(allocCtx, opts...)
 	c.ctx = browserCtx
 	c.cancel = cancel
@@ -119,6 +142,8 @@ func (c *Client) Disconnect() error {
 
 	c.logger.Info("disconnecting from browser")
 	c.disconnectLocked()
+	c.invalidateInteractionWorlds()
+	PurgeAttachFiles(false) // expired only: another client may still hold a pending attachment
 	c.logger.Info("browser disconnected")
 	return nil
 }
@@ -133,6 +158,11 @@ func (c *Client) requireSessionLocked() error {
 }
 
 func (c *Client) disconnectLocked() {
+	// A new session has no interception yet: the owner installs it again.
+	c.guard.mu.Lock()
+	c.guard.installed = false
+	c.guard.popups = nil
+	c.guard.mu.Unlock()
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -168,6 +198,26 @@ func (c *Client) actionContext(reqCtx context.Context, timeout time.Duration) (c
 
 	if timeout > 0 {
 		return context.WithTimeout(baseCtx, timeout)
+	}
+	return context.WithCancel(baseCtx)
+}
+
+// actionContextBound preserves the browser target context while honoring a
+// caller deadline such as an authority grant expiry.
+func (c *Client) actionContextBound(reqCtx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	baseCtx := c.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	deadline := time.Time{}
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	if requestDeadline, ok := reqCtx.Deadline(); ok && (deadline.IsZero() || requestDeadline.Before(deadline)) {
+		deadline = requestDeadline
+	}
+	if !deadline.IsZero() {
+		return context.WithDeadline(baseCtx, deadline)
 	}
 	return context.WithCancel(baseCtx)
 }
@@ -231,7 +281,11 @@ func (c *Client) Navigate(ctx context.Context, req shared.NavigateRequest) (*sha
 	}
 
 	targetURL := req.URL
-	if resolved, ok := maybeResolveHTMLRedirect(ctx, req.URL); ok {
+	// A guarded profile never lets the instance fetch a page outside the
+	// browser: that request would carry no guard and follow redirects blindly.
+	if c.guardActive() {
+		// no raw fetch
+	} else if resolved, ok := maybeResolveHTMLRedirect(ctx, req.URL); ok {
 		c.logger.Info("following html meta-refresh before CDP navigate",
 			zap.String("from", req.URL),
 			zap.String("to", resolved))
@@ -239,6 +293,7 @@ func (c *Client) Navigate(ctx context.Context, req shared.NavigateRequest) (*sha
 	}
 
 	c.logger.Debug("navigating to URL", zap.String("url", targetURL))
+	blockedBefore := c.guard.blocked.Load()
 
 	var title string
 	if err := c.runWithRetry(ctx, timeout, "navigate", func(opCtx context.Context) error {
@@ -251,20 +306,73 @@ func (c *Client) Navigate(ctx context.Context, req shared.NavigateRequest) (*sha
 		// Some sites still serve an empty stub in-browser; follow one meta hop.
 		return c.followInPageMetaRefresh(opCtx, &title)
 	}); err != nil {
+		if strings.Contains(err.Error(), "ERR_BLOCKED_BY_CLIENT") {
+			return nil, shared.ErrValidation("navigation_origin_forbidden: this profile may only navigate on the entity's own site")
+		}
 		return nil, shared.ErrBrowserAction("navigate", err)
 	}
 
+	if c.guard.blocked.Load() != blockedBefore {
+		return nil, shared.ErrValidation("navigation_origin_forbidden: this profile may only navigate on the entity's own site")
+	}
 	var currentURL string
 	if err := c.runWithRetry(ctx, timeout, "get_url", func(opCtx context.Context) error {
 		return chromedp.Run(opCtx, chromedp.Location(&currentURL))
 	}); err != nil {
-		currentURL = targetURL
+		return nil, shared.ErrBrowserAction("get_url", err)
 	}
-
+	// Keep the prior interaction world long enough for the next observation to
+	// probe its execution context and require a fresh document generation.
 	return &shared.NavigateResult{
 		URL:   currentURL,
 		Title: title,
 	}, nil
+}
+
+// NavigateInteractionOnce performs exactly one CDP Page.navigate for the
+// authority-gated interaction rail. It deliberately does not resolve HTML
+// redirects, follow meta-refresh, retry the driver, or wait for a page-ready
+// lifecycle. The caller must verify the resulting location and postcondition.
+func (c *Client) NavigateInteractionOnce(ctx context.Context, req shared.NavigateRequest) (*shared.NavigateResult, error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	if err := c.requireSessionLocked(); err != nil {
+		return nil, err
+	}
+	timeout := c.config.NavigationTimeout
+	if req.Timeout > 0 {
+		timeout = time.Duration(req.Timeout) * time.Millisecond
+	}
+	opCtx, cancel := c.actionContextBound(ctx, timeout)
+	defer cancel()
+	var beforeURL string
+	_ = chromedp.Run(opCtx, chromedp.Location(&beforeURL))
+	if err := chromedp.Run(opCtx, chromedp.ActionFunc(func(actionCtx context.Context) error {
+		_, _, _, err := page.Navigate(req.URL).Do(actionCtx)
+		return err
+	})); err != nil {
+		return nil, shared.ErrBrowserAction("interaction navigate", err)
+	}
+	var currentURL string
+	deadline := time.Now().Add(timeout)
+	for {
+		if err := chromedp.Run(opCtx, chromedp.Location(&currentURL)); err != nil {
+			return nil, shared.ErrBrowserAction("interaction get location", err)
+		}
+		if strings.TrimSpace(currentURL) != "" && (currentURL == req.URL || currentURL != beforeURL || time.Now().After(deadline)) {
+			break
+		}
+		select {
+		case <-opCtx.Done():
+			return nil, shared.ErrBrowserAction("interaction get location", opCtx.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	if strings.TrimSpace(currentURL) == "" {
+		return nil, fmt.Errorf("interaction navigate returned an empty location")
+	}
+	return &shared.NavigateResult{URL: currentURL}, nil
 }
 
 func (c *Client) navigateAndWait(opCtx context.Context, targetURL string, title *string) error {
@@ -483,50 +591,105 @@ func (c *Client) GetURL(ctx context.Context) (string, error) {
 	return url, nil
 }
 
-// Click clicks on an element
-func (c *Client) Click(ctx context.Context, req shared.ClickRequest) (*shared.ClickResult, error) {
+// SubmitProfileLoginStep belongs only to the held-profile driver. Login inputs
+// are deliberately absent from public snapshots. Resolve the controls, check
+// the destination and submit once in the same isolated top-frame task. Never
+// interpolate a credential into script source or propagate browser exceptions.
+func (c *Client) SubmitProfileLoginStep(ctx context.Context, step shared.ProfileLoginStep) error {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	refused := shared.ErrValidation("profile login form unavailable")
+	if ctx.Err() != nil || !c.isolated || c.requireSessionLocked() != nil || !c.guardActive() || !c.guard.permits(step.Origin) || step.Origin == "" {
+		return refused
+	}
+	opCtx, cancel := c.actionContextBound(ctx, c.config.DefaultTimeout)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	var args []*runtime.CallArgument
+	for _, v := range []string{step.Origin, step.UsernameSelector, step.PasswordSelector, step.ButtonSelector, step.Username, step.Password} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return refused
+		}
+		args = append(args, &runtime.CallArgument{Value: raw})
+	}
+	err := chromedp.Run(opCtx, chromedp.ActionFunc(func(act context.Context) error {
+		tree, err := page.GetFrameTree().Do(act)
+		if err != nil || tree == nil || tree.Frame == nil || originOfURL(tree.Frame.URL) != step.Origin {
+			return refused
+		}
+		world, err := page.CreateIsolatedWorld(tree.Frame.ID).WithWorldName("profile-login").WithGrantUniveralAccess(false).Do(act)
+		if err != nil || world == 0 {
+			return refused
+		}
+		r, exc, err := runtime.CallFunctionOn(profileLoginJS).WithExecutionContextID(world).WithArguments(args).WithSilent(true).WithReturnByValue(true).Do(act)
+		if err != nil || exc != nil || r == nil || string(r.Value) != "true" {
+			return refused
+		}
+		return nil
+	}))
+	if err != nil {
+		return refused
+	}
+	return nil
+}
 
-	if err := c.requireSessionLocked(); err != nil {
+const profileLoginJS = `function(origin, userSel, passSel, buttonSel, username, password) {
+ const unique = sel => {
+   // Some engines optimize #id to the first match, even for duplicate IDs.
+   const nodes = document.querySelectorAll(sel);
+   if (nodes.length !== 1) return null;
+   const node = nodes[0];
+   if (node.id && [...document.querySelectorAll('[id]')].some(other => other !== node && other.id === node.id)) return null;
+   return node;
+ };
+ const visible = el => el && el.isConnected &&
+   !el.closest('[hidden],[inert]') && el.getClientRects().length > 0 &&
+   getComputedStyle(el).visibility === 'visible';
+ const user = userSel && unique(userSel), pass = passSel && unique(passSel);
+ const button = unique(buttonSel);
+ const form = button && button.form;
+ const field = (el, sel, types) => el instanceof HTMLInputElement &&
+   unique(sel) === el && el.form === form && types.includes(el.type) && !el.readOnly && !el.matches(':disabled') && visible(el);
+ const safe = () => {
+   if (location.origin !== origin || !(form instanceof HTMLFormElement) ||
+       !(button instanceof HTMLButtonElement || button instanceof HTMLInputElement) ||
+       button.form !== form || unique(buttonSel) !== button || !visible(button) ||
+       !['button', 'submit'].includes(button.type)) return false;
+   if (userSel && !field(user, userSel, ['text','email','tel'])) return false;
+   if (passSel && (!field(pass, passSel, ['password']) || !password)) return false;
+   const dest = button.hasAttribute('formaction') ? button.formAction : form.action;
+   const method = button.hasAttribute('formmethod') ? button.formMethod : form.method;
+   const target = button.hasAttribute('formtarget') ? button.formTarget : form.target;
+   return !!(userSel || passSel) && typeof dest === 'string' && new URL(dest,document.baseURI).origin === origin &&
+     (!target || target === '_self') && method === 'post';
+ };
+ const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+ const fill = (el, value) => {
+   el.focus();
+   if (!safe()) return false;
+   set.call(el,value);
+   el.dispatchEvent(new Event('input',{bubbles:true}));
+   el.dispatchEvent(new Event('change',{bubbles:true}));
+   return safe() && el.value === value;
+ };
+ if (!safe() || (userSel && !fill(user,username)) || (passSel && !fill(pass,password))) return false;
+ if (!safe() || button.matches(':disabled')) return false;
+ button.click();
+ return true;
+}`
+
+// Click clicks on an element
+func (c *Client) Click(ctx context.Context, req shared.ClickRequest) (*shared.ClickResult, error) {
+	if err := c.executeLegacyInteraction(ctx, req.Selector, req.Target, map[string]any{"kind": "click"}, false, req.Timeout); err != nil {
 		return nil, err
 	}
-
-	timeout := c.config.DefaultTimeout
-	if req.Timeout > 0 {
-		timeout = time.Duration(req.Timeout) * time.Millisecond
-	}
-
-	c.logger.Debug("clicking element", zap.String("selector", req.Selector))
-
-	patterns, hasContains, parseErr := parseContainsSelectorPatterns(req.Selector)
-	if parseErr != nil {
-		return nil, shared.ErrValidation(parseErr.Error())
-	}
-	if hasContains {
-		if err := c.runWithRetry(ctx, timeout, "click_contains", func(opCtx context.Context) error {
-			return c.clickWithContainsPatterns(opCtx, req.Selector, patterns)
-		}); err != nil {
-			return nil, shared.ErrBrowserAction("click", err)
-		}
-		return &shared.ClickResult{
-			Success: true,
-			Message: fmt.Sprintf("clicked element by contains selector: %s", req.Selector),
-		}, nil
-	}
-
-	if err := c.runWithRetry(ctx, timeout, "click", func(opCtx context.Context) error {
-		return chromedp.Run(opCtx,
-			chromedp.WaitVisible(req.Selector),
-			chromedp.Click(req.Selector),
-		)
-	}); err != nil {
-		return nil, shared.ErrBrowserAction("click", err)
-	}
-
 	return &shared.ClickResult{
 		Success: true,
-		Message: fmt.Sprintf("clicked element: %s", req.Selector),
+		Message: fmt.Sprintf("clicked element: %s", cmp.Or(req.Selector, req.Ref)),
 	}, nil
 }
 
@@ -674,72 +837,22 @@ func unescapeContainsText(text string, quote byte) string {
 
 // Fill fills in a form field
 func (c *Client) Fill(ctx context.Context, req shared.FillRequest) (*shared.FillResult, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	if err := c.requireSessionLocked(); err != nil {
+	if err := c.executeLegacyInteraction(ctx, req.Selector, req.Target, map[string]any{"kind": "type", "input": req.Value, "secret": false}, req.Clear, req.Timeout); err != nil {
 		return nil, err
 	}
-
-	timeout := c.config.DefaultTimeout
-	if req.Timeout > 0 {
-		timeout = time.Duration(req.Timeout) * time.Millisecond
-	}
-
-	c.logger.Debug("filling element",
-		zap.String("selector", req.Selector),
-		zap.Bool("clear", req.Clear))
-
-	var actions []chromedp.Action
-	actions = append(actions, chromedp.WaitVisible(req.Selector))
-
-	if req.Clear {
-		actions = append(actions, chromedp.Clear(req.Selector))
-	}
-
-	actions = append(actions, chromedp.SendKeys(req.Selector, req.Value))
-
-	if err := c.runWithRetry(ctx, timeout, "fill", func(opCtx context.Context) error {
-		return chromedp.Run(opCtx, actions...)
-	}); err != nil {
-		return nil, shared.ErrBrowserAction("fill", err)
-	}
-
 	return &shared.FillResult{
 		Success: true,
-		Message: fmt.Sprintf("filled element: %s", req.Selector),
+		Message: fmt.Sprintf("filled element: %s", cmp.Or(req.Selector, req.Ref)),
 	}, nil
 }
 
 // SelectOption selects option(s) in a select element
 func (c *Client) SelectOption(ctx context.Context, req shared.SelectOptionRequest) (*shared.SelectOptionResult, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	if err := c.requireSessionLocked(); err != nil {
-		return nil, err
-	}
-
-	timeout := c.config.DefaultTimeout
-	if req.Timeout > 0 {
-		timeout = time.Duration(req.Timeout) * time.Millisecond
-	}
-
-	c.logger.Debug("selecting option",
-		zap.String("selector", req.Selector),
-		zap.Strings("values", req.Values))
-
 	if len(req.Values) == 0 {
 		return nil, shared.ErrValidation("select_option requires at least one value")
 	}
-
-	if err := c.runWithRetry(ctx, timeout, "select_option", func(opCtx context.Context) error {
-		return chromedp.Run(opCtx,
-			chromedp.WaitVisible(req.Selector),
-			chromedp.SetValue(req.Selector, req.Values[0]),
-		)
-	}); err != nil {
-		return nil, shared.ErrBrowserAction("select_option", err)
+	if err := c.executeLegacyInteraction(ctx, req.Selector, req.Target, map[string]any{"kind": "select", "option": req.Values[0]}, false, req.Timeout); err != nil {
+		return nil, err
 	}
 
 	return &shared.SelectOptionResult{
@@ -1041,13 +1154,17 @@ func (c *Client) WaitForSelector(ctx context.Context, req shared.WaitForSelector
 		zap.String("state", req.State))
 
 	var action chromedp.Action
+	var queryOptions []chromedp.QueryOption
+	if req.CSSOnly {
+		queryOptions = append(queryOptions, chromedp.ByQuery)
+	}
 	switch req.State {
 	case "hidden":
-		action = chromedp.WaitNotPresent(req.Selector)
+		action = chromedp.WaitNotPresent(req.Selector, queryOptions...)
 	case "detached":
-		action = chromedp.WaitNotPresent(req.Selector)
+		action = chromedp.WaitNotPresent(req.Selector, queryOptions...)
 	default: // visible or attached
-		action = chromedp.WaitVisible(req.Selector)
+		action = chromedp.WaitVisible(req.Selector, queryOptions...)
 	}
 
 	if err := chromedp.Run(opCtx, action); err != nil {
@@ -1328,4 +1445,10 @@ func (c *Client) SwitchFrame(ctx context.Context, selector string) error {
 	}
 
 	return nil
+}
+
+func (c *Client) guardActive() bool {
+	c.guard.mu.Lock()
+	defer c.guard.mu.Unlock()
+	return c.guard.installed
 }

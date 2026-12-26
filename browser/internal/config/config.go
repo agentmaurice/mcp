@@ -26,33 +26,33 @@ type ServerConfig struct {
 
 // BrowserConfig holds browser-related configuration
 type BrowserConfig struct {
-	CDPEndpoint        string        `mapstructure:"cdp_endpoint"`              // WebSocket endpoint for CDP
-	Headless           bool          `mapstructure:"headless"`                  // Run in headless mode
-	DefaultTimeout     time.Duration `mapstructure:"default_timeout"`           // Default timeout for operations
-	NavigationTimeout  time.Duration `mapstructure:"navigation_timeout"`        // Timeout for navigation
-	AutoReconnect      bool          `mapstructure:"auto_reconnect"`            // Reconnect and retry transient browser failures
-	ReconnectRetries   int           `mapstructure:"reconnect_retries"`         // Additional retry attempts after reconnect
-	ScreenshotFormat   string        `mapstructure:"screenshot_format"`         // png or jpeg
-	ScreenshotQuality  int           `mapstructure:"screenshot_quality"`        // 0-100 for jpeg
-	UserAgent          string        `mapstructure:"user_agent"`                // Custom user agent
-	WindowWidth        int           `mapstructure:"window_width"`              // Browser window width
-	WindowHeight       int           `mapstructure:"window_height"`             // Browser window height
-	PoolMode           string        `mapstructure:"pool_mode"`                 // single, internal, external
-	PoolSize           int           `mapstructure:"pool_size"`                 // Number of local browser instances for internal mode
-	PoolEndpoints      []string      `mapstructure:"pool_endpoints"`            // Explicit external CDP endpoints
-	PoolManagerURL     string        `mapstructure:"pool_manager_url"`          // Dedicated external pool-manager endpoint
-	PoolManagerToken   string        `mapstructure:"pool_manager_token"`        // Optional bearer token for pool-manager
-	PoolManagerTimeout time.Duration `mapstructure:"pool_manager_timeout"`      // Timeout for pool-manager API calls
-	PoolClientID       string        `mapstructure:"pool_client_id"`            // Optional client identifier for pool-manager
-	PoolID             string        `mapstructure:"pool_id"`                   // Logical pool identifier for external orchestrator
-	MaxSessionsPerInst int           `mapstructure:"max_sessions_per_instance"` // Max sticky sessions per instance (0 = unlimited)
-	SessionIdleTTL     time.Duration `mapstructure:"session_idle_ttl"`          // Session eviction TTL
-	AcquireTimeout     time.Duration `mapstructure:"acquire_timeout"`           // Timeout while waiting for a free pool slot
-	MaxQueueDepth      int           `mapstructure:"max_queue_depth"`           // Max waiting acquires before rejecting (0 = unlimited)
-	SelectionPolicy    string        `mapstructure:"selection_policy"`          // least_loaded or round_robin
-	CaptureMaxPerSess  int           `mapstructure:"capture_max_per_session"`  // Max named captures per session
-	CaptureMaxBytes    int64         `mapstructure:"capture_max_bytes"`        // Max capture memory per session (bytes)
-	NetworkMaxBodyBytes int          `mapstructure:"network_max_body_bytes"`   // Max captured network body size (bytes)
+	CDPEndpoint         string        `mapstructure:"cdp_endpoint"`              // WebSocket endpoint for CDP
+	Headless            bool          `mapstructure:"headless"`                  // Run in headless mode
+	DefaultTimeout      time.Duration `mapstructure:"default_timeout"`           // Default timeout for operations
+	NavigationTimeout   time.Duration `mapstructure:"navigation_timeout"`        // Timeout for navigation
+	AutoReconnect       bool          `mapstructure:"auto_reconnect"`            // Reconnect and retry transient browser failures
+	ReconnectRetries    int           `mapstructure:"reconnect_retries"`         // Additional retry attempts after reconnect
+	ScreenshotFormat    string        `mapstructure:"screenshot_format"`         // png or jpeg
+	ScreenshotQuality   int           `mapstructure:"screenshot_quality"`        // 0-100 for jpeg
+	UserAgent           string        `mapstructure:"user_agent"`                // Custom user agent
+	WindowWidth         int           `mapstructure:"window_width"`              // Browser window width
+	WindowHeight        int           `mapstructure:"window_height"`             // Browser window height
+	PoolMode            string        `mapstructure:"pool_mode"`                 // single, internal, external
+	PoolSize            int           `mapstructure:"pool_size"`                 // Number of local browser instances for internal mode
+	PoolEndpoints       []string      `mapstructure:"pool_endpoints"`            // Explicit external CDP endpoints
+	PoolManagerURL      string        `mapstructure:"pool_manager_url"`          // Dedicated external pool-manager endpoint
+	PoolManagerToken    string        `mapstructure:"pool_manager_token"`        // Optional bearer token for pool-manager
+	PoolManagerTimeout  time.Duration `mapstructure:"pool_manager_timeout"`      // Timeout for pool-manager API calls
+	PoolClientID        string        `mapstructure:"pool_client_id"`            // Optional client identifier for pool-manager
+	PoolID              string        `mapstructure:"pool_id"`                   // Logical pool identifier for external orchestrator
+	MaxSessionsPerInst  int           `mapstructure:"max_sessions_per_instance"` // Max sticky sessions per instance (0 = unlimited)
+	SessionIdleTTL      time.Duration `mapstructure:"session_idle_ttl"`          // Session eviction TTL
+	AcquireTimeout      time.Duration `mapstructure:"acquire_timeout"`           // Timeout while waiting for a free pool slot
+	MaxQueueDepth       int           `mapstructure:"max_queue_depth"`           // Max waiting acquires before rejecting (0 = unlimited)
+	SelectionPolicy     string        `mapstructure:"selection_policy"`          // least_loaded or round_robin
+	CaptureMaxPerSess   int           `mapstructure:"capture_max_per_session"`   // Max named captures per session
+	CaptureMaxBytes     int64         `mapstructure:"capture_max_bytes"`         // Max capture memory per session (bytes)
+	NetworkMaxBodyBytes int           `mapstructure:"network_max_body_bytes"`    // Max captured network body size (bytes)
 }
 
 // BufferConfig holds buffer upload configuration.

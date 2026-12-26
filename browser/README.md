@@ -57,6 +57,57 @@ A Model Context Protocol (MCP) server for browser automation, built in Go. This 
 
 All tools accept an optional `session_key` argument. Calls with the same `session_key` stay sticky on the same pooled browser instance and share snapshot refs.
 
+## Held sessions (instance-side session of a web entity)
+
+Three tools keep the session of **one person on one entity** inside the instance (AGENT-1971, lot A):
+`browser_profile_open`, `browser_profile_status`, `browser_profile_close`.
+
+- **Isolation.** One dedicated browser context per `(person_ref, entity_ref)`; the opaque `profile_ref`
+  is derived from the pair and is the `session_key` of every later `browser_*` call. No cookie or storage is
+  shared across two profiles. A profile key never falls back to the shared browser: if the browser cannot
+  give a dedicated context, the call fails.
+- **Routes** (named in the receipt): `restored_session` (sealed state restored), `vault_credentials`
+  (password site: the service reads the credential named by `credential_ref` and types it; the model never
+  sees it; a credential carries its own origin and is only typed on it), `open_tab_only` (no route: only an open tab can serve the entity).
+- **State**: `connected`, `reconnection_required` (the provider asked again for a proof; the stale state is
+  purged; one automatic login per `BROWSER_PROFILE_LOGIN_COOLDOWN`, no lockout loop), `open_tab_only`.
+- **Lifetime.** Eviction of an idle profile saves the session and closes its context; the next call restores
+  it from the sealed store. Retention is bounded by `BROWSER_PROFILE_MAX_AGE` (default 168h) and shown as
+  `expires_at`; refreshing cookies never extends it.
+- **Out of scope, on purpose.** No assisted login in the instance browser, no export of the person's own
+  browser cookies, no storage of a second-factor seed or backup codes, no CAPTCHA solving, no device or
+  address impersonation. A site that needs SSO or a second factor stays on the person's own browser.
+- **Sealed store.** `BROWSER_PROFILE_STATE_DIR` and `BROWSER_PROFILE_STATE_KEY_FILE` (32 bytes, raw, hex or
+  base64) enable AES-256-GCM files, mode 0600, bound to their profile. Without them the tools answer
+  `profile_vault_unavailable`; there is no clear-text fallback. The credential and state provider is the
+  `profile.Store` interface: wiring the instance vault (`vault_use_v1`) is a later provider.
+- **Known limit (lot A).** Only cookies are sealed: a site that keeps its session token only in
+  `localStorage` ends in `reconnection_required` after an eviction.
+- **Trusted caller context (who the profile belongs to).** `person_ref` and `entity_ref` are never tool
+  arguments (an argument comes from the model; supplying them is refused). The calling server
+  binds them, with the entity's own origin, in a signed token (HMAC-SHA256, `browser-profile/v2`): person,
+  entity, `origin`, declared identity-provider origins, `profile_ref`, a `scope` (`control` for open, status and
+  close, bound to one tool and one unique operation; `use` for any `browser_*` call with a `profile:` session_key),
+  a key identifier and an expiry (at most 5 minutes ahead; the calling server issues one minute). The token travels
+  in the `X-Maurice-Profile-Context` header on the HTTP `/mcp` endpoint and in the `_meta` of the tools/call
+  (`agentmaurice.profile_context/v1`) on every transport: stdio, the sidecar's MQTT relay, SSE. When both are
+  present they must be the same token. Without a valid context every profile tool, and every `browser_*` call
+  using a `profile:` session_key, is refused (fail closed); a profile that is not the verified identity's own is
+  refused. Person and entity identifiers must be canonical (`[A-Za-z0-9._:@-]`, no space, no trimming): `alice`
+  and `alice ` are never two spellings of one identity.
+- **Origin bound by the caller.** `check_url` and `login_url` of `browser_profile_open` must be on the origin in
+  the context, and `allowed_origins` can only name identity providers the context declares
+  (`profile_origin_forbidden`); the model cannot point a held session at another site.
+- **Control authority (Claim, Begin, Confirm).** Open, status and close run through the calling server's authority
+  (`BROWSER_PROFILE_AUTHORITY_URL`, bearer in `BROWSER_PROFILE_AUTHORITY_KEY_FILE`, mode 0600): the context is the
+  grant; the authority claims the operation once, dispatches it once, and takes the confirmation of its outcome.
+  A replayed context, a binding revoked or moved since the context was signed, or an authority that is absent is
+  refused (`profile_authority_refused`, `profile_authority_unavailable`).
+- **Key rotation.** `BROWSER_PROFILE_CONTEXT_KEY_FILE` holds `kid=secret` lines (mode 0600, at least 32 bytes
+  each, at most 8). It is re-read when it changes. Rotate by adding the new key as the calling server's first line,
+  wait for the longest context lifetime (5 minutes), then remove the old line: no restart.
+- **Never in a log, receipt, error or test fixture:** passwords, cookies, session state.
+
 ## External Pool Orchestrator
 
 Use the dedicated `pool-manager` process when you want orchestration outside the sidecar/container.
@@ -362,3 +413,22 @@ BROWSER_LOGGING_LEVEL=debug BROWSER_LOGGING_FORMAT=console go run ./cmd/browser
 ## License
 
 MIT License - see LICENSE file for details.
+
+### Site binding and configuration checks (AGENT-1971)
+
+- A held profile only navigates on the origin of its `check_url` (sealed with
+  the recipe) and on the identity-provider origins declared in
+  `allowed_origins`. `browser_navigate` with another origin is refused up front
+  (`navigation_origin_forbidden`). The browser tabs of the profile also carry a
+  CDP `Fetch` interception at the request stage on every document navigation
+  (main frame and iframes): clicks, server redirects, `window.location` and
+  scripts to another origin are failed before loading. A new tab opened by the
+  page (`window.open`, `target=_blank`) is attached at once, carries the same
+  rule and is closed if it sits on or goes to a forbidden origin; its first
+  request can reach that server before the tab is closed. A profile with this
+  guard never lets the instance fetch a page outside the browser. The calling server binds the entity to its origin.
+- A new configuration is first tried in a blank context with no cookie: if
+  `logged_in_selector` is visible there, it is refused
+  (`marker_visible_without_session`) and nothing is sealed.
+- A failed check (browser or network error) reports state `unknown`
+  (`check_failed`): the session is kept and the check is tried again later.

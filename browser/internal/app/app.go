@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
 	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/business"
 	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/config"
+	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/profile"
 	"github.com/agentmaurice/mcpchatui/mcp/browser/internal/shared"
 	mcpserver "github.com/agentmaurice/mcpchatui/mcp/browser/internal/transport/mcp"
 )
@@ -58,6 +60,7 @@ func (a *App) Initialize() error {
 	// Initialize browser manager
 	a.browserManager = business.NewBrowserManager(&a.config.Browser, a.logger)
 	a.managers = append(a.managers, a.browserManager)
+	a.enableProfiles()
 
 	// Initialize MCP server
 	a.mcpServer = mcpserver.NewServer(a.browserManager, &a.config.Server, &a.config.Buffer, a.transportMode, a.logger)
@@ -218,4 +221,25 @@ func normalizeTransportMode(mode string) string {
 	default:
 		return "sse"
 	}
+}
+
+// enableProfiles wires the sealed store of held sessions from the environment.
+// Without a directory and a key file, held sessions stay unavailable: there is
+// no clear-text fallback.
+func (a *App) enableProfiles() {
+	store, err := profile.NewSealedStoreFromKeyFile(
+		os.Getenv("BROWSER_PROFILE_STATE_DIR"), os.Getenv("BROWSER_PROFILE_STATE_KEY_FILE"))
+	if err != nil {
+		a.logger.Info("held sessions unavailable: no sealed store configured")
+		return
+	}
+	opts := profile.Options{}
+	if d, err := time.ParseDuration(os.Getenv("BROWSER_PROFILE_MAX_AGE")); err == nil {
+		opts.MaxAge = d
+	}
+	if d, err := time.ParseDuration(os.Getenv("BROWSER_PROFILE_LOGIN_COOLDOWN")); err == nil {
+		opts.LoginCooldown = d
+	}
+	a.browserManager.EnableProfiles(store, opts)
+	a.logger.Info("held sessions enabled")
 }

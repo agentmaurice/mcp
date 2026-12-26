@@ -30,8 +30,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o browser ./cm
 
 # Final stage
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
-ARG LIGHTPANDA_URL=https://github.com/lightpanda-io/browser/releases/download/0.3.6/lightpanda-x86_64-linux
-ARG LIGHTPANDA_SHA256=e438c0ad44e0f6916c14cf13beb003512c60438d8fd200738d2e596e73f652d6
+ARG LIGHTPANDA_URL=https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-x86_64-linux
+ARG LIGHTPANDA_SHA256=8734662871929c56651670a4ce382d5a08e8aa701db5cff333fff8296a1ec120
 
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \

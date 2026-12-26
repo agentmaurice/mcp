@@ -7,25 +7,25 @@ import (
 
 // NetworkEntry represents a captured network request/response
 type NetworkEntry struct {
-	RequestID           string            `json:"request_id"`
-	URL                 string            `json:"url"`
-	Method              string            `json:"method"`
-	StatusCode          int               `json:"status_code"`
-	ResponseHeaders     map[string]string `json:"response_headers"`
-	ResponseBodyTruncated bool            `json:"response_body_truncated"`
-	ResponseBody        string            `json:"response_body"`
-	Timestamp           int64             `json:"timestamp"` // Unix milliseconds
+	RequestID             string            `json:"request_id"`
+	URL                   string            `json:"url"`
+	Method                string            `json:"method"`
+	StatusCode            int               `json:"status_code"`
+	ResponseHeaders       map[string]string `json:"response_headers"`
+	ResponseBodyTruncated bool              `json:"response_body_truncated"`
+	ResponseBody          string            `json:"response_body"`
+	Timestamp             int64             `json:"timestamp"` // Unix milliseconds
 }
 
 // MockRule represents a network mock rule
 type MockRule struct {
-	ID               string            `json:"id"`
-	URLPattern       string            `json:"url_pattern"`        // glob pattern
-	Method           string            `json:"method"`             // e.g. GET, POST
-	ResponseStatus   int               `json:"response_status"`    // HTTP status code
-	ResponseHeaders  map[string]string `json:"response_headers"`   // response headers
-	ResponseBody     string            `json:"response_body"`      // response body
-	Once             bool              `json:"once"`               // if true, rule is removed after first match
+	ID              string            `json:"id"`
+	URLPattern      string            `json:"url_pattern"`      // glob pattern
+	Method          string            `json:"method"`           // e.g. GET, POST
+	ResponseStatus  int               `json:"response_status"`  // HTTP status code
+	ResponseHeaders map[string]string `json:"response_headers"` // response headers
+	ResponseBody    string            `json:"response_body"`    // response body
+	Once            bool              `json:"once"`             // if true, rule is removed after first match
 }
 
 // NetworkState holds network capture and mock state for a session
@@ -41,9 +41,9 @@ type NetworkState struct {
 	Mocks map[string]*MockRule // ID -> MockRule
 
 	// Listener state
-	ListenerCtx context.Context
+	ListenerCtx    context.Context
 	ListenerCancel context.CancelFunc
-	ListenerDone chan struct{} // closed when listener goroutine exits
+	ListenerDone   chan struct{} // closed when listener goroutine exits
 }
 
 // GlobMatch returns true if a glob pattern matches a URL.
