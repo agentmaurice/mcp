@@ -215,8 +215,16 @@ func formatFindCompact(result *shared.FindResult) string {
 		fmt.Fprintf(&b, "%s score=%.2f role=%s name=%q selector=%q\n", m.Ref, m.Score, m.Role, m.Name, m.Selector)
 	}
 	if result.Count == 0 {
-		b.WriteString("no matches")
+		b.WriteString("no matches\n")
 	}
 
+	if d := result.Diagnostic; d != nil {
+		fmt.Fprintf(&b, "%s: %s\n", d.Code, d.Instruction)
+		if d.Code == "no_match" || result.Count < len(d.Suggestions) {
+			for _, e := range d.Suggestions {
+				fmt.Fprintf(&b, "suggestion %s role=%q name=%q\n", e.Ref, e.Role, e.Name)
+			}
+		}
+	}
 	return strings.TrimSpace(b.String())
 }

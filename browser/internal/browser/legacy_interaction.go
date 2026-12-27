@@ -52,7 +52,7 @@ func (c *Client) executeLegacyInteraction(ctx context.Context, selector string, 
 		}
 	}
 	if element == nil {
-		return shared.ErrValidationf("selector %q is not present in the current interaction snapshot", selector)
+		return shared.ErrValidationf("selector %q is not present in the current interaction snapshot. Use browser_find with the expected role and name", selector)
 	}
 	if semanticLocator(*element) == nil {
 		return shared.ErrValidationf("selector %q has no safe interaction locator", selector)
@@ -129,11 +129,11 @@ func (c *Client) executeLegacySemanticInteraction(ctx context.Context, ref *shar
 		if err != nil {
 			return fmt.Errorf("decode legacy interaction target: %w", err)
 		}
-		return fmt.Errorf("legacy interaction target was not unique")
+		return fmt.Errorf("legacy interaction target was not unique. Inspect browser_snapshot and choose an unambiguous ref")
 	}
 	match := matches.Elements[0]
 	if match.Role != ref.Role || match.AccessibleName != ref.Name || !match.Unique || !match.Visible || match.ProfileAnchorRef != anchorRef {
-		return shared.ErrValidation("snapshot ref no longer matches the observed element")
+		return shared.ErrValidation("snapshot ref no longer matches the observed element. Refresh browser_snapshot before choosing a ref")
 	}
 	target, err := json.Marshal(match)
 	if err != nil {

@@ -97,10 +97,10 @@ func NewGoBackTool(browserManager *business.BrowserManager, logger *zap.Logger) 
 func (t *GoBackTool) Definition() mcp.Tool {
 	return mcp.Tool{
 		Name:        "browser_go_back",
-		Description: "Navigate back in browser history",
+		Description: "Navigate back in browser history. For a panel that replaced the current entry, use restore_view only after a click reported can_restore_view.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:       "object",
-			Properties: map[string]interface{}{},
+			Properties: map[string]interface{}{"restore_view": map[string]interface{}{"type": "boolean", "description": "Reopen the previous same-path URL captured by click feedback. Single use. Never falls back to history."}},
 		},
 	}
 }
@@ -108,6 +108,22 @@ func (t *GoBackTool) Definition() mcp.Tool {
 // Handler returns the tool handler function
 func (t *GoBackTool) Handler() server.ToolHandlerFunc {
 	return func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if request.Params.Arguments != nil {
+			args, err := getArgsMap(request.Params.Arguments)
+			if err != nil {
+				return createErrorResult(err), nil
+			}
+			restore, err := getBoolArg(args, "restore_view", false)
+			if err != nil {
+				return createErrorResult(err), nil
+			}
+			if restore {
+				if err := t.browserManager.RestoreView(ctx); err != nil {
+					return createErrorResult(err), nil
+				}
+				return createTextResult(map[string]any{"success": true, "message": "restored previous view"})
+			}
+		}
 		t.logger.Debug("executing go back")
 
 		if err := t.browserManager.GoBack(ctx); err != nil {

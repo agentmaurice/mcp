@@ -1005,6 +1005,13 @@ func (c *Client) GetAttribute(ctx context.Context, req shared.GetAttributeReques
 	}, nil
 }
 
+// A capture may need a new compositor frame and image encoding after a
+// navigation or a dynamic update. Allow the rendering budget without
+// extending the deadline supplied by the caller.
+func (c *Client) screenshotContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return c.actionContextBound(ctx, max(c.config.DefaultTimeout, c.config.NavigationTimeout))
+}
+
 // Screenshot takes a screenshot
 func (c *Client) Screenshot(ctx context.Context, req shared.ScreenshotRequest) (*shared.ScreenshotResult, error) {
 	c.mu.RLock()
@@ -1018,7 +1025,7 @@ func (c *Client) Screenshot(ctx context.Context, req shared.ScreenshotRequest) (
 		zap.String("selector", req.Selector),
 		zap.Bool("full_page", req.FullPage))
 
-	opCtx, cancel := c.actionContext(ctx, c.config.DefaultTimeout)
+	opCtx, cancel := c.screenshotContext(ctx)
 	defer cancel()
 
 	format := req.Format
@@ -1049,6 +1056,7 @@ func (c *Client) Screenshot(ctx context.Context, req shared.ScreenshotRequest) (
 			} else {
 				buf, err = page.CaptureScreenshot().
 					WithFormat(page.CaptureScreenshotFormatPng).
+					WithOptimizeForSpeed(true).
 					Do(ctx)
 			}
 			return err

@@ -270,8 +270,8 @@ func TestAllBrowserToolsRegisterOnModernServer(t *testing.T) {
 		t.Fatalf("status = %d, response = %#v", status, response)
 	}
 	tools := anySlice(t, responseResult(t, response)["tools"])
-	if len(tools) != 39 {
-		t.Fatalf("len(tools) = %d, want 39", len(tools))
+	if len(tools) != 40 {
+		t.Fatalf("len(tools) = %d, want 40", len(tools))
 	}
 	for _, item := range tools {
 		tool := anyMap(t, item)

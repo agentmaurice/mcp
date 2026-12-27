@@ -332,6 +332,9 @@ func (s *Server) registerTools() {
 	attachFileTool := NewAttachFileTool(s.browserManager, s.logger)
 	s.addTool(attachFileTool.Definition(), attachFileTool.Handler())
 
+	procedureTool := NewProcedureTool(s.browserManager, s.logger)
+	s.addTool(procedureTool.Definition(), procedureTool.Handler())
+
 	capabilityTool := NewCapabilityRunTool(s.browserManager, func() *capabilityRegistry { return s.capabilities }, s.logger)
 	s.addCapabilityTool(capabilityTool)
 

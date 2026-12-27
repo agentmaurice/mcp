@@ -19,7 +19,7 @@ Last sync: 2026-11-10.
 | [api](api) | v0.1.5 | `ghcr.io/agentmaurice/mcp/api*:v0.1.5` | Contract-first HTTP API calls through approved OpenAPI operation identifiers and bounded egress controls. |
 | [artifact](artifact) | v0.2.9 | `ghcr.io/agentmaurice/mcp/artifact*:v0.2.9` | Deterministic creation, patching, rendering and inspection of bounded business artifacts. |
 | [brain](brain) | v1.3.1 | `ghcr.io/agentmaurice/mcp/brain*:v1.3.1` | Go MCP server that indexes an organization's knowledge (code, documentation, |
-| [browser](browser) | v1.0.32 | `ghcr.io/agentmaurice/mcp/browser*:v1.0.32` | A Model Context Protocol (MCP) server for browser automation, built in Go. This server enables AI agents to control a web browser through a  |
+| [browser](browser) | v1.0.33 | `ghcr.io/agentmaurice/mcp/browser*:v1.0.33` | A Model Context Protocol (MCP) server for browser automation, built in Go. This server enables AI agents to control a web browser through a  |
 | [cms](cms) | v0.1.1 | `ghcr.io/agentmaurice/mcp/cms*:v0.1.1` | Go MCP server that creates, updates, schedules and unpublishes posts and pages, |
 | [data](data) | v0.1.5 | `ghcr.io/agentmaurice/mcp/data*:v0.1.5` | Deterministic profiling, closed-plan querying and export of bounded CSV and tabular JSON data. |
 | [decision](decision) | v0.2.0 | `ghcr.io/agentmaurice/mcp/decision*:v0.2.0` | Classify, score and evaluate yes/no questions over short content with TypeSafe System One. Returns typed values and confidence; never executes branches or writes. Requires a TypeSafe API credential. |

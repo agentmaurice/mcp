@@ -24,8 +24,10 @@ import (
 )
 
 type snapshotState struct {
+	previousViewURL    string
 	currentSnapshotID  string
 	currentSnapshotURL string
+	truncated          bool
 	refElements        map[string]shared.SnapshotElement
 	snapshotElements   []shared.SnapshotElement
 }
@@ -79,7 +81,8 @@ type BrowserManager struct {
 	mu               sync.RWMutex
 	// opMu serializes CDP-backed tool operations so concurrent sessions cannot
 	// overlap chromedp.Run calls on a shared browser target.
-	opMu sync.Mutex
+	opMu               sync.Mutex
+	feedbackGeneration uint64 // serialized by opMu
 
 	// interactionMu protects the in-memory idempotency rail for bounded
 	// navigation+observe replays. Pending/uncertain entries are retained so a
@@ -853,7 +856,23 @@ func (m *BrowserManager) Click(ctx context.Context, req shared.ClickRequest) (*s
 		resolved.Selector, resolved.Ref, resolved.Target = element.Selector, element.Ref, element.Target
 
 		m.logger.Debug("clicking", zap.String("selector", resolved.Selector), zap.String("ref", resolved.Ref))
-		return m.client.Click(m.ensureSessionContext(ctx), resolved)
+		before, events := m.startFeedback(ctx, req.Feedback)
+		defer events.Stop()
+		var previous string
+		if req.Feedback && before != nil && !shared.IsProfileSessionKey(sessionKey) {
+			if live, e := m.client.GetURL(m.ensureSessionContext(ctx)); e == nil && live == before.URL {
+				previous = live
+			}
+		}
+		result, err := m.client.Click(m.ensureSessionContext(ctx), resolved)
+		if err == nil && result != nil && req.Feedback {
+			result.Feedback = m.observeFeedback(ctx, before, nil)
+			if previous != "" && result.Feedback.URLChanged {
+				result.Feedback.CanRestoreView = m.rememberView(sessionKey, previous)
+			}
+			events.Report(result.Feedback)
+		}
+		return result, err
 	})
 }
 
@@ -873,7 +892,14 @@ func (m *BrowserManager) Fill(ctx context.Context, req shared.FillRequest) (*sha
 		resolved.Selector, resolved.Ref, resolved.Target = element.Selector, element.Ref, element.Target
 
 		m.logger.Debug("filling", zap.String("selector", resolved.Selector), zap.String("ref", resolved.Ref))
-		return m.client.Fill(m.ensureSessionContext(ctx), resolved)
+		before, events := m.startFeedback(ctx, req.Feedback)
+		defer events.Stop()
+		result, err := m.client.Fill(m.ensureSessionContext(ctx), resolved)
+		if err == nil && result != nil && req.Feedback {
+			result.Feedback = m.observeFeedback(ctx, before, []string{req.Value})
+			events.Report(result.Feedback)
+		}
+		return result, err
 	})
 }
 
@@ -1038,7 +1064,14 @@ func (m *BrowserManager) SelectOption(ctx context.Context, req shared.SelectOpti
 		resolved.Selector, resolved.Ref, resolved.Target = element.Selector, element.Ref, element.Target
 
 		m.logger.Debug("selecting option", zap.String("selector", resolved.Selector), zap.String("ref", resolved.Ref))
-		return m.client.SelectOption(m.ensureSessionContext(ctx), resolved)
+		before, events := m.startFeedback(ctx, req.Feedback)
+		defer events.Stop()
+		result, err := m.client.SelectOption(m.ensureSessionContext(ctx), resolved)
+		if err == nil && result != nil && req.Feedback {
+			result.Feedback = m.observeFeedback(ctx, before, req.Values)
+			events.Report(result.Feedback)
+		}
+		return result, err
 	})
 }
 
@@ -1151,16 +1184,18 @@ func (m *BrowserManager) Find(ctx context.Context, req shared.FindRequest) (*sha
 		return matches[i].Score > matches[j].Score
 	})
 
+	diagnostic := diagnoseFind(req, elements, matches)
 	if len(matches) > req.MaxResults {
 		matches = matches[:req.MaxResults]
 	}
 
 	return &shared.FindResult{
-		By:      by,
-		Value:   needle,
-		Name:    nameNeedle,
-		Count:   len(matches),
-		Matches: matches,
+		Diagnostic: diagnostic,
+		By:         by,
+		Value:      needle,
+		Name:       nameNeedle,
+		Count:      len(matches),
+		Matches:    matches,
 	}, nil
 }
 
@@ -1344,8 +1379,10 @@ func (m *BrowserManager) storeSnapshotRefs(sessionKey string, snapshot *shared.S
 	m.refsMu.Lock()
 	defer m.refsMu.Unlock()
 	state := m.sessionState(sessionKey)
+	state.previousViewURL = ""
 	state.currentSnapshotID = snapshot.SnapshotID
 	state.currentSnapshotURL = snapshot.URL
+	state.truncated = snapshot.Truncated
 	state.refElements = refs
 	state.snapshotElements = append([]shared.SnapshotElement(nil), snapshot.Elements...)
 }
@@ -1612,7 +1649,7 @@ func (m *BrowserManager) resolveElement(sessionKey, selector, ref string) (share
 	if state.currentSnapshotID == "" {
 		return shared.SnapshotElement{}, shared.ErrValidationf("unknown ref %s (no active snapshot, call browser_snapshot first)", ref)
 	}
-	return shared.SnapshotElement{}, shared.ErrValidationf("unknown ref %s for snapshot %s", ref, state.currentSnapshotID)
+	return shared.SnapshotElement{}, shared.ErrValidationf("unknown ref %s for snapshot %s, call browser_snapshot then browser_find to choose a current ref", ref, state.currentSnapshotID)
 }
 
 func matchScore(by, value, name string, exact bool, el shared.SnapshotElement) float64 {
@@ -1906,7 +1943,14 @@ func (m *BrowserManager) PressKey(ctx context.Context, req shared.PressKeyReques
 		}
 
 		m.logger.Debug("pressing key", zap.String("key", req.Key))
-		return m.client.PressKey(m.ensureSessionContext(ctx), req)
+		before, events := m.startFeedback(ctx, req.Feedback)
+		defer events.Stop()
+		result, err := m.client.PressKey(m.ensureSessionContext(ctx), req)
+		if err == nil && result != nil && req.Feedback {
+			result.Feedback = m.observeFeedback(ctx, before, nil)
+			events.Report(result.Feedback)
+		}
+		return result, err
 	})
 }
 

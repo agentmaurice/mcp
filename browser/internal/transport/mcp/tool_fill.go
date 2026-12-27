@@ -33,6 +33,7 @@ func (t *FillTool) Definition() mcp.Tool {
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{
+				"feedback": map[string]interface{}{"type": "boolean", "description": "Return a bounded change summary and refresh refs after this action. Previous refs expire. This is not proof of success. Default false."},
 				"selector": map[string]interface{}{
 					"type":        "string",
 					"description": "CSS selector for the input element (e.g., 'input[name=\"email\"]', '#username', '.search-box'). Optional if ref is provided.",
@@ -87,7 +88,12 @@ func (t *FillTool) Handler() server.ToolHandlerFunc {
 			zap.Bool("clear", clear),
 			zap.Int("timeout", timeout))
 
+		feedback, err := getBoolArg(args, "feedback", false)
+		if err != nil {
+			return createErrorResult(err), nil
+		}
 		result, err := t.browserManager.Fill(ctx, shared.FillRequest{
+			Feedback: feedback,
 			Selector: selector,
 			Ref:      ref,
 			Value:    value,
@@ -125,6 +131,7 @@ func (t *SelectOptionTool) Definition() mcp.Tool {
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{
+				"feedback": map[string]interface{}{"type": "boolean", "description": "Return a bounded change summary and refresh refs after this action. Previous refs expire. This is not proof of success. Default false."},
 				"selector": map[string]interface{}{
 					"type":        "string",
 					"description": "CSS selector for the select element. Optional if ref is provided.",
@@ -180,9 +187,14 @@ func (t *SelectOptionTool) Handler() server.ToolHandlerFunc {
 		t.logger.Debug("executing select option",
 			zap.String("selector", selector),
 			zap.String("ref", ref),
-			zap.Strings("values", values))
+			zap.Int("value_count", len(values)))
 
+		feedback, err := getBoolArg(args, "feedback", false)
+		if err != nil {
+			return createErrorResult(err), nil
+		}
 		result, err := t.browserManager.SelectOption(ctx, shared.SelectOptionRequest{
+			Feedback: feedback,
 			Selector: selector,
 			Ref:      ref,
 			Values:   values,

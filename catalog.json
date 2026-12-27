@@ -1,6 +1,6 @@
 {
   "schema_version": "agentmaurice.mcp-catalog/v1",
-  "generated_at": "2026-12-26T07:40:58Z",
+  "generated_at": "2026-12-27T06:55:55Z",
   "repository": "https://github.com/agentmaurice/mcp",
   "registry": "ghcr.io/agentmaurice/mcp",
   "servers": [
@@ -202,44 +202,44 @@
     {
       "slug": "browser",
       "kind": "server",
-      "version": "v1.0.32",
-      "commit": "255991b892da3bea710b928d51d2e6b120321acf",
+      "version": "v1.0.33",
+      "commit": "1d118f024072fd6bbbb78bb6be57094dd2d60650",
       "description": "A Model Context Protocol (MCP) server for browser automation, built in Go. This server enables AI agents to control a web browser through a standardized protocol.",
       "sidecar_compatible": true,
       "one_compatible": true,
       "one_notes": "Lightpanda (default) and Chromium images have no external CDP dependency. Tool inventory is absent from this metadata; discover runtime tools after installation.",
       "requires": [],
-      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f",
+      "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.33@sha256:a967eaec6fda1203322361bdfd96ca8eac84b0a6c545d1f7a86dd91d66ff3ecd",
       "images": [
         {
           "name": "browser",
-          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.32@sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb",
+          "ref": "ghcr.io/agentmaurice/mcp/browser:v1.0.33@sha256:0bcb756b2ec271659c6126432095acfc2fba735bd20e31f531f38b90637b0df2",
           "role": "standalone",
-          "digest": "sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb"
+          "digest": "sha256:0bcb756b2ec271659c6126432095acfc2fba735bd20e31f531f38b90637b0df2"
         },
         {
           "name": "browser-sidecar",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.33@sha256:a967eaec6fda1203322361bdfd96ca8eac84b0a6c545d1f7a86dd91d66ff3ecd",
           "role": "sidecar",
-          "digest": "sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f"
+          "digest": "sha256:a967eaec6fda1203322361bdfd96ca8eac84b0a6c545d1f7a86dd91d66ff3ecd"
         },
         {
           "name": "browser-pool-manager",
-          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.32@sha256:e09bd6091cb7621b6d1c06f18870de4bb69b7196f14536ceb801bf3249fd44c0",
+          "ref": "ghcr.io/agentmaurice/mcp/browser-pool-manager:v1.0.33@sha256:30adb273ad3c634bcf2a355c2f789814df31030e78beef8dbdbe81f009a950e3",
           "role": "standalone",
-          "digest": "sha256:e09bd6091cb7621b6d1c06f18870de4bb69b7196f14536ceb801bf3249fd44c0"
+          "digest": "sha256:30adb273ad3c634bcf2a355c2f789814df31030e78beef8dbdbe81f009a950e3"
         }
       ],
       "tools": [],
       "tags": [],
       "engine_variants": {
         "lightpanda": {
-          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.32-lightpanda@sha256:df78394bd6899adc9a412972a146f56927aa875d0e46113f811301ef7a411bcb",
-          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32-lightpanda@sha256:672d1deadfb25d6a9c89d4e3abc016dfbe17b72eabd087da6129f3627c933b9f"
+          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.33-lightpanda@sha256:0bcb756b2ec271659c6126432095acfc2fba735bd20e31f531f38b90637b0df2",
+          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.33-lightpanda@sha256:a967eaec6fda1203322361bdfd96ca8eac84b0a6c545d1f7a86dd91d66ff3ecd"
         },
         "chromium": {
-          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.32-chromium@sha256:46b415b08ddc16099ea209f56cc185fc920d94ac77e9e0710af98db6da6ea9e3",
-          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.32-chromium@sha256:cf071b85f7bcaacb5ee73beb88ca85d87e8448fe45f07cb2c33a93b21da2d2fd"
+          "standalone_image": "ghcr.io/agentmaurice/mcp/browser:v1.0.33-chromium@sha256:db8b5880126a633fe9b04bcefb554c17f40e79e3fe5a9e34692ea64f777c8ace",
+          "install_image": "ghcr.io/agentmaurice/mcp/browser-sidecar:v1.0.33-chromium@sha256:7f0a77a9e1cc3261910a9e6de660089e7459b9bdb4a99394e7923e6ba216f7d4"
         }
       },
       "default_engine": "lightpanda"

@@ -15,6 +15,7 @@ type NavigateResult struct {
 
 // ClickRequest represents a click action request
 type ClickRequest struct {
+	Feedback bool            `json:"feedback,omitempty"`
 	Target   *SnapshotTarget `json:"-"`
 	Selector string          `json:"selector"`
 	Ref      string          `json:"ref,omitempty"`     // element reference from snapshot (e.g. @e1)
@@ -23,12 +24,14 @@ type ClickRequest struct {
 
 // ClickResult represents the result of a click action
 type ClickResult struct {
-	Success bool   `json:"success"`
-	Message string `json:"message,omitempty"`
+	Feedback *ActionFeedback `json:"feedback,omitempty"`
+	Success  bool            `json:"success"`
+	Message  string          `json:"message,omitempty"`
 }
 
 // FillRequest represents a form fill request
 type FillRequest struct {
+	Feedback bool            `json:"feedback,omitempty"`
 	Target   *SnapshotTarget `json:"-"`
 	Selector string          `json:"selector"`
 	Ref      string          `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
@@ -39,8 +42,9 @@ type FillRequest struct {
 
 // FillResult represents the result of a fill action
 type FillResult struct {
-	Success bool   `json:"success"`
-	Message string `json:"message,omitempty"`
+	Feedback *ActionFeedback `json:"feedback,omitempty"`
+	Success  bool            `json:"success"`
+	Message  string          `json:"message,omitempty"`
 }
 
 // GetTextRequest represents a text extraction request
@@ -112,6 +116,7 @@ type EvaluateResult struct {
 
 // SelectOptionRequest represents a select option request
 type SelectOptionRequest struct {
+	Feedback bool            `json:"feedback,omitempty"`
 	Target   *SnapshotTarget `json:"-"`
 	Selector string          `json:"selector"`
 	Ref      string          `json:"ref,omitempty"` // element reference from snapshot (e.g. @e1)
@@ -121,8 +126,9 @@ type SelectOptionRequest struct {
 
 // SelectOptionResult represents the result of select option
 type SelectOptionResult struct {
-	Selected []string `json:"selected"`
-	Success  bool     `json:"success"`
+	Feedback *ActionFeedback `json:"feedback,omitempty"`
+	Selected []string        `json:"selected"`
+	Success  bool            `json:"success"`
 }
 
 // GetAttributeRequest represents an attribute extraction request
@@ -215,11 +221,12 @@ type FindMatch struct {
 
 // FindResult is the result of a semantic find operation.
 type FindResult struct {
-	By      string      `json:"by"`
-	Value   string      `json:"value"`
-	Name    string      `json:"name,omitempty"`
-	Count   int         `json:"count"`
-	Matches []FindMatch `json:"matches"`
+	Diagnostic *TargetDiagnostic `json:"diagnostic,omitempty"`
+	By         string            `json:"by"`
+	Value      string            `json:"value"`
+	Name       string            `json:"name,omitempty"`
+	Count      int               `json:"count"`
+	Matches    []FindMatch       `json:"matches"`
 }
 
 // PageInfo represents information about the current page
@@ -418,6 +425,7 @@ type DragDropResult struct {
 
 // PressKeyRequest represents a key press request
 type PressKeyRequest struct {
+	Feedback bool   `json:"feedback,omitempty"`
 	Key      string `json:"key"`
 	Selector string `json:"selector,omitempty"`
 	Ref      string `json:"ref,omitempty"`
@@ -426,8 +434,9 @@ type PressKeyRequest struct {
 
 // PressKeyResult represents the result of a key press
 type PressKeyResult struct {
-	Key        string `json:"key"`
-	Dispatched bool   `json:"dispatched"`
+	Feedback   *ActionFeedback `json:"feedback,omitempty"`
+	Key        string          `json:"key"`
+	Dispatched bool            `json:"dispatched"`
 }
 
 // AssertRequest represents a DOM assertion request

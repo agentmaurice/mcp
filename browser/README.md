@@ -52,10 +52,102 @@ A Model Context Protocol (MCP) server for browser automation, built in Go. This 
 | `browser_wait_for_selector` | Wait for an element to appear/disappear |
 | `browser_snapshot` | Capture semantic refs (`@e1`, `@e2`, ...) for interactive elements |
 | `browser_find` | Find semantic elements from the current snapshot |
+| `browser_procedure` | Record or replay a parameterized journey in an ordinary session |
 | `browser_status` | Get browser and snapshot status |
 | `browser_reconnect` | Reconnect to browser CDP endpoint |
 
-All tools accept an optional `session_key` argument. Calls with the same `session_key` stay sticky on the same pooled browser instance and share snapshot refs.
+Tools accept a `session_key` argument. It is required for `browser_procedure`. Calls with the same `session_key` stay sticky on the same pooled browser instance and share snapshot refs.
+
+### Recovering a target and observing an action
+
+Use `browser_find` with `format: "json"` to get a structured diagnostic for
+`no_match` or `ambiguous` before result limiting. Up to three suggestions give
+the role, accessible name and current ref. Verify the intended target before
+acting. Suggestions never cause a click or change the set of matches.
+
+Set `feedback: true` on `browser_click`, `browser_fill`, `browser_select_option`
+or `browser_press_key` to compare with the session's last snapshot (or a new
+baseline if absent). Without this flag the action response stays unchanged.
+The optional `feedback` contains a status (`changed`, `unchanged`, `partial`
+or `unavailable`), a URL change flag, up to eight added and eight removed
+role/name pairs, and counts of console/network errors observed via CDP during
+the operation. Zero counts and false flags are omitted. Only added targets
+carry fresh refs. Discard previous refs after requesting feedback. Take a new
+snapshot when you need the full page or when observation failed.
+
+This is a short observation window. Unrelated page activity can appear in the
+diff and late updates may be missed. A diff cannot establish that a business
+operation succeeded. Check its postcondition separately and avoid retrying a
+write because feedback was unavailable. Accessible labels may contain page data.
+
+### Returning from a panel
+
+Some applications replace the current URL when they open a side panel.
+History back can therefore leave the list. When a click with `feedback: true`
+returns `feedback.can_restore_view: true`, call `browser_go_back` with
+`{"restore_view":true}` and the same session key to load the previous URL.
+Success confirms the URL only. Verify that the expected list has rendered
+before continuing. This reload can
+discard unsaved edits. It adds a navigation and does not restore scroll position.
+
+The option applies only to a query change on the same HTTP(S) origin and path
+in an ordinary session. It expires on a new snapshot or navigation, checks
+the current URL, and can be used once. A failed restore never navigates back
+through history. Omitting `restore_view` retains normal history behavior.
+
+Viewport PNGs use fast encoding. Captures can take up to the longer of the
+operation and navigation timeouts, limited by the caller's deadline.
+
+### Recording and replaying a checked procedure
+
+`browser_procedure` executes a caller-supplied sequence in one call. Both
+`record` and `replay` **perform the actions**. Start on the intended page in
+an ordinary session. Held profiles are excluded. Recording does not watch
+unrelated calls or retain a history. For example, take a snapshot, verify that
+`@e12` names the desired link, and call the tool with these arguments.
+
+```json
+{
+  "session_key": "demo",
+  "mode": "record",
+  "ref": "@e12",
+  "procedure": {
+    "steps": [
+      {"action":"click","target":"company"},
+      {"action":"assert_url","expected":"path"},
+      {"action":"assert_text","expected":"title"}
+    ]
+  },
+  "params": {"company":"Acme","path":"/companies/17","title":"Acme"}
+}
+```
+
+On success save just the returned `procedure` object. It contains the observed
+HTTP(S) origin, version 1, semantic roles and parameter names. The server
+does not persist it. Return to the list and send that object with
+`mode: "replay"`, an explicit `session_key`, new `params` and no `ref`.
+For example, use `{"company":"Globex","path":"/companies/42","title":"Globex"}`.
+Replay resolves targets afresh without calling a model. Review the procedure
+and parameter values before authorizing a replay. Use ordinary data only.
+Never supply secrets as parameter names, values or labels.
+
+* Use 2–12 steps, starting with an action and ending with an assertion.
+  `click` accepts a button or link. `fill` takes `target` and `value` parameter
+  names and replaces a text, search or combo box value. Each target must
+  match a unique case-sensitive substring of an accessible name within the
+  allowed roles. Missing and ambiguous targets stop the run. With a truncated snapshot,
+  a visible candidate must also pass a document-wide uniqueness check.
+  Supply the full accessible name for an exact check, especially when an
+  enclosing card includes the same text.
+* `assert_text` checks body text. `assert_url` looks for a substring in the
+  percent-decoded path, query or fragment. Use a distinguishing marker.
+  Assertions wait up to four seconds each within a 15-second execution budget.
+* Actions invalidate previously published snapshot refs. A failure identifies
+  the stopping step. Earlier effects remain and actions are never automatically
+  repeated by the runner. Verify state before retrying. Origin checks stop
+  further execution after a redirect. They cannot prevent a click from leaving
+  the site. No navigation, arbitrary scripts, credentials or uploads are part
+  of the procedure format.
 
 ## Held sessions (instance-side session of a web entity)
 

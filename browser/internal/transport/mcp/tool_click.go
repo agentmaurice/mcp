@@ -33,6 +33,7 @@ func (t *ClickTool) Definition() mcp.Tool {
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{
+				"feedback": map[string]interface{}{"type": "boolean", "description": "Return a bounded change summary and refresh refs after this action. Previous refs expire. This is not proof of success. Default false."},
 				"selector": map[string]interface{}{
 					"type":        "string",
 					"description": "CSS selector for the element to click (e.g., 'button.submit', '#login-btn', '[data-testid=\"submit\"]'). Optional if ref is provided.",
@@ -70,7 +71,12 @@ func (t *ClickTool) Handler() server.ToolHandlerFunc {
 			zap.String("ref", ref),
 			zap.Int("timeout", timeout))
 
+		feedback, err := getBoolArg(args, "feedback", false)
+		if err != nil {
+			return createErrorResult(err), nil
+		}
 		result, err := t.browserManager.Click(ctx, shared.ClickRequest{
+			Feedback: feedback,
 			Selector: selector,
 			Ref:      ref,
 			Timeout:  timeout,

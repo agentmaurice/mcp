@@ -9,6 +9,7 @@ import (
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 )
 
 // Hover moves mouse over an element identified by selector
@@ -64,6 +65,14 @@ func PressKey(ctx context.Context, key string, repeat int) error {
 
 	return chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
 		for i := 0; i < repeat; i++ {
+			// Include the native Enter code and carriage return. Dispatching only
+			// the key name does not trigger a form's normal default action.
+			if mainKey == "Enter" && modifiers == 0 {
+				if err := chromedp.KeyEvent(kb.Enter).Do(ctx); err != nil {
+					return err
+				}
+				continue
+			}
 			// keyDown
 			if err := input.DispatchKeyEvent(input.KeyDown).WithKey(mainKey).WithModifiers(input.Modifier(modifiers)).Do(ctx); err != nil {
 				return err

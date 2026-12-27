@@ -189,6 +189,7 @@ func (t *PressKeyTool) Definition() mcp.Tool {
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
 			Properties: map[string]interface{}{
+				"feedback": map[string]interface{}{"type": "boolean", "description": "Return a bounded change summary and refresh refs after this action. Previous refs expire. This is not proof of success. Default false."},
 				"key": map[string]interface{}{
 					"type":        "string",
 					"description": "Key name or combo (e.g., 'Enter', 'Tab', 'Control+a', 'Shift+Enter')",
@@ -234,7 +235,12 @@ func (t *PressKeyTool) Handler() server.ToolHandlerFunc {
 			zap.String("ref", ref),
 			zap.Int("repeat", repeat))
 
+		feedback, err := getBoolArg(args, "feedback", false)
+		if err != nil {
+			return createErrorResult(err), nil
+		}
 		result, err := t.browserManager.PressKey(ctx, shared.PressKeyRequest{
+			Feedback: feedback,
 			Key:      key,
 			Selector: selector,
 			Ref:      ref,
